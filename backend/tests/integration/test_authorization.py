@@ -48,17 +48,25 @@ class RouteCase:
         return (self.method, self.path) in documented_public_endpoints()
 
     @property
+    def requires_signature(self) -> bool:
+        return self.documented is not None and self.documented.requires_signature
+
+    @property
     def url(self) -> str:
         # 不存在的編號：通過角色檢查後得到 404 或 422，不會真的執行操作
         return re.sub(r"\{\w+\}", "999999999", self.path)
 
 
 def route_cases(app: FastAPI) -> list[RouteCase]:
-    return [
-        RouteCase(method, registered.path.removeprefix(API_PREFIX))
-        for registered in registered_routes(app)
-        for method in sorted(registered.methods)
-    ]
+    cases = []
+    for registered in registered_routes(app):
+        # 沒有 HTTP 方法的路由（例如 WebSocket）不可默默略過，否則不會產生任何測試
+        assert registered.methods, f"{registered.path} 沒有對應的授權測試"
+        cases += [
+            RouteCase(method, registered.path.removeprefix(API_PREFIX))
+            for method in sorted(registered.methods)
+        ]
+    return cases
 
 
 CASES = route_cases(APP)
@@ -73,6 +81,18 @@ async def send_anonymously(client: httpx.AsyncClient, case: RouteCase) -> httpx.
     return await client.request(
         case.method, case.url, content=b"{", headers={"Content-Type": "application/json"}
     )
+
+
+def check_anonymous_response(case: RouteCase, response: httpx.Response) -> None:
+    outcome = (response.status_code, error_code(response) if response.is_error else None)
+    if case.requires_signature:
+        # 簽章必須在解析內容之前驗證，因此也不可是 422
+        assert outcome == (401, "invalid_signature")
+    elif case.is_public:
+        # 登入失敗也是 401，但 code 不同
+        assert outcome[1] != "unauthenticated"
+    else:
+        assert outcome == (401, "unauthenticated")
 
 
 def test_every_registered_route_is_listed():
@@ -116,12 +136,7 @@ def test_route_declares_the_documented_access(case):
 
 @each(CASES)
 async def test_anonymous_request_is_rejected_unless_listed_as_public(api, case):
-    response = await send_anonymously(api.client, case)
-    if case.is_public:
-        # 登入失敗也是 401，但 code 不同
-        assert response.status_code < 400 or error_code(response) != "unauthenticated"
-    else:
-        assert (response.status_code, error_code(response)) == (401, "unauthenticated")
+    check_anonymous_response(case, await send_anonymously(api.client, case))
 
 
 @pytest.mark.parametrize("role", Role)
@@ -181,6 +196,61 @@ def test_router_without_enforcement_fails_at_startup(nested):
     app.include_router(router, prefix="/api")
     with pytest.raises(RuntimeError, match="/api/unenforced"):
         ensure_routes_are_secured(app)
+
+
+def test_static_files_fail_at_startup(tmp_path):
+    """`frontend()` 提供的檔案不經過授權檢查，也不會出現在路由清單中。"""
+    app = FastAPI(openapi_url=None)
+    app.frontend("/files", directory=tmp_path)
+    with pytest.raises(RuntimeError, match="frontend"):
+        ensure_routes_are_secured(app)
+    router = create_router()
+    router.frontend("/files", directory=tmp_path)
+    app = FastAPI(openapi_url=None)
+    app.include_router(router, prefix="/api")
+    with pytest.raises(RuntimeError, match="frontend"):
+        ensure_routes_are_secured(app)
+
+
+async def test_routes_added_after_creation_are_checked_when_starting():
+    settings = make_settings("postgresql://unused@localhost/unused")
+    app = create_app(settings)
+    app.mount("/api/v1/files", FastAPI())
+    with pytest.raises(RuntimeError, match="/api/v1/files"):
+        async with running_api(settings, app):
+            pass
+
+
+def test_routes_without_methods_are_not_skipped():
+    app = FastAPI(openapi_url=None)
+
+    @app.websocket("/stream")
+    async def stream(websocket):
+        pass
+
+    with pytest.raises(AssertionError, match="/stream"):
+        route_cases(app)
+
+
+async def test_callback_without_signature_check_is_detected(database_url):
+    """不需登入的金流回呼若忘記驗證簽章，必須被發現。"""
+    settings = make_settings(database_url)
+    app = create_app(settings)
+    [case] = [
+        RouteCase(method, path)
+        for (method, path), item in documented_endpoints().items()
+        if item.requires_signature
+    ]
+
+    @app.post(API_PREFIX + "/unsigned")
+    @public("測試")
+    async def unsigned():
+        return {}
+
+    async with running_api(settings, app) as api:
+        response = await api.client.post("/unsigned")
+    with pytest.raises(AssertionError):
+        check_anonymous_response(case, response)
 
 
 def test_duplicate_declaration_is_rejected():

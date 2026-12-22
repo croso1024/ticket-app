@@ -150,6 +150,10 @@ def registered_routes(app: FastAPI) -> Iterator[RegisteredRoute]:
 
 def ensure_routes_are_secured(app: FastAPI) -> None:
     """沒有使用 SecuredRoute 的路由即使有宣告也不會執行檢查，因此拒絕啟動。"""
+    # 以 frontend() 提供的靜態檔案不在 app.routes 內，也沒有公開的列舉方式。
+    # 升級 FastAPI 後若名稱改變，會在啟動與測試時失敗，不會默默略過
+    if next(app.router._iter_low_priority_routes(), None) is not None:
+        raise RuntimeError("不可使用 frontend()，靜態檔案由 Gateway 提供")
     for registered in registered_routes(app):
         if not isinstance(registered.route, SecuredRoute):
             raise RuntimeError(f"{registered.path} 必須使用 create_router() 建立的 router")

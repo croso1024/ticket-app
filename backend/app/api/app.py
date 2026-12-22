@@ -23,6 +23,8 @@ def create_app(settings: Settings, *, capture_logs: bool = False) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # 再檢查一次，涵蓋建立應用程式之後才加入的路由
+        ensure_routes_are_secured(app)
         async with create_runtime(settings, "api") as runtime:
             if capture_logs:
                 capture_library_logs(runtime.logs)

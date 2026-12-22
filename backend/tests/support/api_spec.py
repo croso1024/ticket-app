@@ -19,6 +19,8 @@ class DocumentedEndpoint:
     # 可通過角色檢查的角色。物件層級的條件（例如「建立者」）不在此列
     roles: frozenset[Role]
     is_public: bool
+    # 不需登入，但必須以簽章驗證（金流回呼）
+    requires_signature: bool
 
 
 def documented_endpoints() -> dict[tuple[str, str], DocumentedEndpoint]:
@@ -33,6 +35,7 @@ def documented_endpoints() -> dict[tuple[str, str], DocumentedEndpoint]:
                 role for column, role in _ROLE_COLUMNS.items() if not row[column].startswith("✗")
             ),
             is_public=not row["未登入"].startswith("✗"),
+            requires_signature=row["未登入"] == "簽章",
         )
     return endpoints
 

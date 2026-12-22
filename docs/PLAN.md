@@ -8,7 +8,7 @@
 - **未驗證**：端點表只比對過與 `DESIGN.md` 的一致性，並以 Python 與 OpenSSL 核對簽章的測試向量；尚無任何實作，端點行為、授權與 WebSocket 關閉代碼皆未驗證。
 - **分支**：端點表與金流介面在 `docs/api-spec`，尚未合併到 `main`。
 - **下一步**：工作項目第 1 項「專案骨架」。
-- **模擬金流服務**：介面已定案（見 `DESIGN.md`「模擬金流」），由另一個 Agent 在獨立分支實作，只修改 `payment-service/` 與 `.env.example`。Docker Compose、`service_logs` 資料表與金流服務的資料庫帳號，由第 1 項「專案骨架」負責。
+- **模擬金流服務**：已在 `feat/payment-service` 分支實作並通過測試，尚未合併（見 `payment-service/README.md`）。已實際啟動並走完付款、回呼、查詢與退款，image 可建置，日誌可用只有新增權限的帳號寫入 PostgreSQL 18。未驗證：經由 Gateway 的回呼、與平台的整合。Docker Compose、`service_logs` 資料表與金流服務的資料庫帳號，由第 1 項「專案骨架」負責。
 - **期限**：**2026-12-24 上午 10:00 前交付**（使用者告知，題目原文沒有寫）。以 AI Agent 輔助開發。
 
 ## 開工前的設計

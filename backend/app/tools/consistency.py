@@ -1,10 +1,28 @@
 """檢查座位、訂單、額度、付款與座位事件是否互相一致。正常執行時，任何時刻都不應有任何一項。
 
-併發測試於每次結束時呼叫；壓測後的一致性檢查（docs/PLAN.md 第 5 項）也使用同一份。
+    # 等待進行中的訂單與付款結束（最多 60 秒）後檢查
+    docker compose exec api python -m app.tools.consistency --wait 60
+
+結果以 JSON 輸出。有任何不符合，或等待後仍有未結束的工作時，結束代碼為 1。
+併發測試於每次結束時也使用同一份檢查。
 """
+
+import argparse
+import asyncio
+import json
+import sys
+import time
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.core.config import Settings
+from app.core.database import Database
+
+# 每一項最多列出的資料筆數，另外回報總數
+MAX_EXAMPLES = 20
+WAIT_INTERVAL_SECONDS = 1.0
 
 # 每個查詢列出不符合的資料，沒有任何一列代表通過
 CHECKS = {
@@ -76,18 +94,20 @@ CHECKS = {
         WHERE idempotency_keys.order_id IS NULL
     """,
     "座位的變更與座位事件不符": """
-        SELECT seats.id AS seat_id, seats.status, seats.version, event.count, event.last_status
-        FROM seats CROSS JOIN LATERAL (
-            SELECT count(*) AS count, count(DISTINCT seat_version) AS versions,
+        -- 先彙總所有事件再比對。seat_events 沒有 seat_id 的索引，逐一查詢每個座位會非常慢
+        WITH event AS (
+            SELECT seat_id, count(*) AS count, count(DISTINCT seat_version) AS versions,
                    max(seat_version) AS last_version,
                    (array_agg(status ORDER BY seat_version DESC))[1] AS last_status
-            FROM seat_events WHERE seat_events.seat_id = seats.id
-        ) AS event
+            FROM seat_events GROUP BY seat_id
+        )
+        SELECT seats.id AS seat_id, seats.status, seats.version,
+               coalesce(event.count, 0) AS count, event.last_status
+        FROM seats LEFT JOIN event ON event.seat_id = seats.id
         -- version 從 1 開始，每次變更加 1 並產生一筆事件
-        WHERE event.count <> seats.version - 1
+        WHERE coalesce(event.count, 0) <> seats.version - 1
            OR event.versions <> event.count
-           OR (event.count > 0
-               AND (event.last_version, event.last_status) <> (seats.version, seats.status))
+           OR (event.last_version, event.last_status) <> (seats.version, seats.status)
     """,
 }
 
@@ -104,3 +124,78 @@ async def find_inconsistencies(connection: AsyncConnection) -> dict[str, list[di
         if rows:
             problems[name] = rows
     return problems
+
+
+# 逾時釋放、付款查詢與退款都完成後，以下皆為 0。未到期的訂單也算，因此預設的 5 分鐘鎖位須等待較久
+_UNFINISHED = """
+    SELECT
+        (SELECT count(*) FROM orders
+         WHERE status IN ('pending_payment', 'payment_processing')) AS orders,
+        (SELECT count(*) FROM payments
+         WHERE status IN ('processing', 'refund_pending')) AS payments
+"""
+
+# 只列出筆數，供確認檢查的對象不是空的
+_TOTALS = """
+    SELECT 'orders' AS name, status, count(*) FROM orders GROUP BY status
+    UNION ALL SELECT 'seats', status, count(*) FROM seats GROUP BY status
+    UNION ALL SELECT 'payments', status, count(*) FROM payments GROUP BY status
+    ORDER BY name, status
+"""
+
+
+async def _wait_until_finished(db: Database, wait_seconds: float) -> dict[str, int]:
+    """等到沒有進行中的訂單與付款，或超過時間。回傳最後仍未結束的筆數。"""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        async with db.autocommit() as connection:
+            unfinished = dict((await connection.execute(text(_UNFINISHED))).mappings().one())
+        if not any(unfinished.values()) or time.monotonic() >= deadline:
+            return unfinished
+        await asyncio.sleep(WAIT_INTERVAL_SECONDS)
+
+
+async def check(db: Database, *, wait_seconds: float | None) -> dict[str, Any]:
+    """`wait_seconds` 為 None 時立即檢查，不要求所有工作都已結束。"""
+    unfinished = await _wait_until_finished(db, wait_seconds or 0)
+    async with db.autocommit() as connection:
+        problems = await find_inconsistencies(connection)
+        totals: dict[str, dict[str, int]] = {}
+        for name, status, count in await connection.execute(text(_TOTALS)):
+            totals.setdefault(name, {})[status] = count
+    return {
+        "passed": not problems and (wait_seconds is None or not any(unfinished.values())),
+        "checks": len(CHECKS),
+        "problems": {
+            name: {"count": len(rows), "examples": rows[:MAX_EXAMPLES]}
+            for name, rows in problems.items()
+        },
+        "unfinished": unfinished,
+        "totals": totals,
+    }
+
+
+async def run(arguments: argparse.Namespace) -> dict[str, Any]:
+    database_url = Settings.load().database_url.get_secret_value()
+    db = Database(database_url, application_name="tools", pool_size=1)
+    try:
+        return await check(db, wait_seconds=arguments.wait)
+    finally:
+        await db.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.tools.consistency")
+    parser.add_argument(
+        "--wait",
+        type=float,
+        metavar="SECONDS",
+        help="先等待進行中的訂單、付款與退款結束，超過時間仍未結束視為不通過",
+    )
+    result = asyncio.run(run(parser.parse_args()))
+    print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

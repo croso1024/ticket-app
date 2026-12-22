@@ -2,10 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import get_args
 
 from app.runtime import Runtime, create_runtime
 from app.worker.runner import WorkerTask
-from app.worker.tasks import get_tasks
+from app.worker.tasks import WorkerKind, get_tasks
 from tests.support.api import make_settings
 
 
@@ -17,6 +18,7 @@ async def running_worker(database_url: str, **settings: object) -> AsyncIterator
 
 async def run_task(runtime: Runtime, name: str) -> bool:
     """執行一次指定名稱的工作。以名稱取得，因此沒有登記的工作會失敗。"""
-    [task] = [task for task in get_tasks("short", runtime.settings) if task.name == name]
+    tasks = [task for kind in get_args(WorkerKind) for task in get_tasks(kind, runtime.settings)]
+    [task] = [task for task in tasks if task.name == name]
     assert isinstance(task, WorkerTask)
     return await task.run_once(runtime)

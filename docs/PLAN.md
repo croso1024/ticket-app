@@ -4,11 +4,14 @@
 
 ## 目前狀態
 
-- **已完成**：需求整理、元件職責、專案資料夾框架、行為規格（見 `DESIGN.md` 第一節）、工作順序、開工前的設計（見 `DESIGN.md` 第二節）、端點表（見 `docs/API.md`）。
-- **未驗證**：端點表只比對過與 `DESIGN.md` 的一致性，並以 Python 與 OpenSSL 核對簽章的測試向量；尚無任何實作，端點行為、授權與 WebSocket 關閉代碼皆未驗證。
-- **分支**：端點表、金流介面與模擬金流服務皆已合併到 `main`（PR #1）。
-- **下一步**：工作項目第 1 項「專案骨架」。
-- **模擬金流服務**：已實作並通過測試（見 `payment-service/README.md`）。已實際啟動並走完付款、回呼、查詢與退款，image 可建置，日誌可用只有新增權限的帳號寫入 PostgreSQL 18。未驗證：經由 Gateway 的回呼、與平台的整合。Docker Compose、`service_logs` 資料表與金流服務的資料庫帳號，由第 1 項「專案骨架」負責。
+- **已完成**：開工前的設計、模擬金流服務，以及工作項目第 1～3 項（專案骨架、帳號與權限、活動最小版）。啟動方式、測試指令與測試帳號見 `README.md`。
+- **分支**：第 1～3 項在 `feat/platform-foundation`，尚未合併到 `main`。
+- **下一步**：第 4 項「訂票核心」。開始前先看[後續項目須補上的內容](#後續項目須補上的內容)。
+- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。
+- **未驗證**：
+  - 只在 Linux（amd64）的雲端容器執行過，尚未在 Windows 與 Mac 上啟動。
+  - 尚未進行壓測，也沒有測試長時間執行與記憶體達到上限時的行為。
+  - 金流回呼、訂單與 WebSocket 的端點尚未實作。金流服務送出的回呼目前會得到 404。
 - **期限**：**2026-12-24 上午 10:00 前交付**（使用者告知，題目原文沒有寫）。以 AI Agent 輔助開發。
 
 ## 開工前的設計
@@ -32,11 +35,11 @@
 ### Day 1
 
 - [x] **0. 開工前的設計**：見上一節
-- [ ] **1. 專案骨架**：Docker Compose（含短週期與批次兩種 worker）、初始化程序、測試環境、`request_id` 與存取日誌、`service_logs` 資料表與金流服務的資料庫帳號、檢查點（定點故障注入）
+- [x] **1. 專案骨架**：Docker Compose（含短週期與批次兩種 worker）、初始化程序、測試環境、`request_id` 與存取日誌、`service_logs` 資料表與金流服務的資料庫帳號、檢查點（定點故障注入）
   - 標準：一行指令啟動，一行指令執行測試，`request_id` 貫穿各服務
-- [ ] **2. 帳號與權限**：註冊、登入、登出、三種角色的測試帳號、授權規則
+- [x] **2. 帳號與權限**：註冊、登入、登出、三種角色的測試帳號、授權規則
   - 標準：三種角色皆可登入，登出後憑證立即失效，授權測試通過
-- [ ] **3. 活動最小版**：建立與發布，座位先以腳本產生
+- [x] **3. 活動最小版**：建立與發布，座位先以腳本產生
   - 標準：能產生情境 A 所需的 10,000 個座位
 - [ ] **4. 訂票核心**：鎖位、配位、限購、冪等、模擬金流、取消、逾時釋放，並在同一個 transaction 寫入座位事件
   - 標準：併發測試通過，且拿掉保護機制後會失敗
@@ -60,8 +63,45 @@
 
 告警門檻於第 5 項試跑後決定。
 
+### 後續項目須補上的內容
+
+第 1～3 項只建立當下需要的資料表，因此留下以下項目，由各項工作補上：
+
+**第 4 項：訂票核心**
+
+| 項目 | 內容 |
+|---|---|
+| `seats.order_id` 的外鍵 | 目前為沒有外鍵的 `bigint`。建立 `orders` 後補上 `REFERENCES orders (id)`。「`available` 時沒有訂單，其他狀態必須有訂單」的限制已經存在 |
+| `orders.event_id` 的外鍵 | 不使用 `ON DELETE CASCADE`，才能阻止刪除有訂單的活動（E4）。`event_zones` 與 `seats` 會隨活動一起刪除 |
+| 配位使用的索引 | `seats` 目前有唯一限制（區域、排、號）與 `event_id` 的索引，沒有包含 `status` 的索引 |
+| `PAYMENT_CALLBACK_SECRET` | 目前只提供給金流服務。須加入 `Settings` 與 `compose.yaml` 的 `api` 環境變數，兩邊使用相同的預設值 |
+| 回呼端點 | `POST /payments/callback` 以 `@public(...)` 宣告，已列在 `docs/API.md` 的不需登入清單。先以 `await request.body()` 的原始內容驗證簽章，再以 `parse_body` 解析。沒有驗證簽章時，授權測試會失敗 |
+| 保存業務失敗（B17） | 在 `db.transaction()` 內以 `connection.begin_nested()` 執行可能失敗的步驟，於區塊外接住 `AppError` 並保存結果，離開 transaction 後再丟出。重送時以 `ErrorCode.from_code` 還原，並以 `AppError(headers=...)` 加上 `Idempotency-Replayed` |
+| 背景工作 | 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記，輪詢間隔加入 `Settings`。處理每筆工作時以 `bind_context(RequestContext(request_id=...))` 包住，失敗的日誌才會帶上該筆工作的編號（M13） |
+| 金流的替身 | 測試的 `payment_service_url` 刻意無法連線。需要時以 `dataclasses.replace(app.state.runtime, payments=...)` 替換 |
+| 檢查點 | 在 `backend/app/core/checkpoints.py` 的 `Checkpoint` 新增名稱，並在程式的對應位置呼叫 |
+
+**第 6 項：座位匯入**
+
+| 項目 | 內容 |
+|---|---|
+| 匯入執行中不可發布（I1） | 於 `publish_event` 中標示的位置檢查，回覆 `import_in_progress`。順序見 `docs/API.md`「發布」 |
+| 建立匯入 job 與寫入座位 | 先呼叫 `lock_event` 再檢查狀態，與發布互斥 |
+| 上傳大小 | Gateway 目前對所有路徑限制為 1MB。匯入的路徑須另外放寬到 20MB 以上，由 API 回覆 `file_too_large` 的 `details` |
+| 未登入的上傳 | Gateway 預設會先收完整個內容才轉送，API 的授權檢查因此太晚執行。匯入的路徑須設定 `proxy_request_buffering off`，未登入的人才無法讓系統接收 20MB 的檔案 |
+
+**其他**
+
+| 項目 | 內容 |
+|---|---|
+| 第 7 項：WebSocket | Gateway 尚未轉送 `Upgrade` 標頭。啟動檢查與授權測試目前拒絕所有 WebSocket 路由，須先支援以 `@requires_login` 宣告的 WebSocket，並比對 `docs/API.md` 中的 `WS`。`Origin` 檢查已涵蓋 WebSocket |
+| 第 7 項：操作介面 | Gateway 對 `/api/v1/` 以外的路徑一律回覆 404，須改為提供前端檔案 |
+| 第 8 項：刪除活動 | Nginx 將 `DELETE` 視為可重複執行，連線中斷時會改送到另一個副本。第一次可能已經刪除成功，因此使用者會收到 404 |
+| 第 9 項：使用者管理 | 以 `set_role`、`set_active` 修改，兩者已包含憑證失效；操作者的檢查（A9、A10）須另外實作。A10 必須在 transaction 內重新確認操作者仍是 Admin，不可只依賴 `CurrentUserDep` |
+
 ### 待觀察
 
+- **資料庫查詢沒有時間上限**：資料庫的網路中斷卻沒有關閉連線時（例如容器更換 IP），進行中的請求會一直等待並占用連線。單機的 Docker 很少發生，因此目前不處理；背景工作若需要，可在各自的工作內以 `asyncio.timeout` 限制。
 - **壓測的 CPU 限制**：Windows 主機有 12 個執行緒，但 `.wslconfig` 將 Docker 限制為 4 個 CPU，由資料庫、API、worker 與 k6 共用。目前不修改；試跑時若確認 CPU 是瓶頸，再與使用者討論。調整會重啟 WSL，並中斷其他專案的容器。
 
 ## 範圍

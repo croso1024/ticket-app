@@ -127,6 +127,7 @@ _FIELD_MESSAGES = {
     "too_short": "至少需要 {min_length} 項",
     "too_long": "最多 {max_length} 項",
     "list_type": "必須是陣列",
+    "literal_error": "必須是 {expected} 其中之一",
     "model_attributes_type": "必須是 JSON 物件",
 }
 

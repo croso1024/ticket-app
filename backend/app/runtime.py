@@ -41,7 +41,10 @@ async def create_runtime(settings: Settings, service: ServiceName) -> AsyncItera
     logs.start()
     logs.info("service_started")
     try:
-        yield Runtime(settings, db, logs, HttpPaymentGateway(client, logs))
+        payments = HttpPaymentGateway(
+            client, logs, timeout_seconds=settings.payment_service_timeout_seconds
+        )
+        yield Runtime(settings, db, logs, payments)
     finally:
         await client.aclose()
         await db.close()

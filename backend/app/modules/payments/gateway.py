@@ -4,6 +4,7 @@
 呼叫時不可持有任何資料庫鎖。
 """
 
+import asyncio
 from typing import Literal, Protocol
 
 import httpx
@@ -33,9 +34,12 @@ class PaymentGateway(Protocol):
 class HttpPaymentGateway:
     """`request_id` 一律為 `payments` 記錄的編號，金流服務以此寫入日誌。"""
 
-    def __init__(self, client: httpx.AsyncClient, logs: ServiceLogger) -> None:
+    def __init__(
+        self, client: httpx.AsyncClient, logs: ServiceLogger, *, timeout_seconds: float
+    ) -> None:
         self._client = client
         self._logs = logs
+        self._timeout_seconds = timeout_seconds
 
     async def create_payment(self, *, payment_id: int, amount: int, request_id: str) -> None:
         await self._call(
@@ -86,16 +90,18 @@ class HttpPaymentGateway:
         json: dict[str, object] | None = None,
     ) -> dict[str, object]:
         try:
-            response = await self._client.request(
-                method, path, json=json, headers={"X-Request-ID": request_id}
-            )
+            # httpx 的上限分別套用於等待連線與每次讀取，不是整個呼叫的時間
+            async with asyncio.timeout(self._timeout_seconds):
+                response = await self._client.request(
+                    method, path, json=json, headers={"X-Request-ID": request_id}
+                )
             # 平台只依狀態碼判斷錯誤，因此不解析錯誤的內容
             if response.status_code == expected_status:
                 body = response.json()
                 if isinstance(body, dict):
                     return body
             reason = f"status_{response.status_code}"
-        except (httpx.HTTPError, ValueError) as error:
+        except (httpx.HTTPError, TimeoutError, ValueError) as error:
             reason = type(error).__name__
         self._logs.warning(
             "payment_gateway_failed", operation=operation, payment_id=payment_id, reason=reason

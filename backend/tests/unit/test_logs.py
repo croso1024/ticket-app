@@ -3,6 +3,8 @@ import io
 import json
 import logging
 
+from pydantic import BaseModel, ValidationError
+
 from app.core.context import RequestContext, bind_context
 from app.core.logs import ServiceLogger, ServiceLogHandler, format_exception
 
@@ -173,3 +175,22 @@ def test_library_logs_use_the_same_format():
     assert (line["level"], line["event"]) == ("error", "library_log")
     assert line["payload"]["message"] == "失敗：原因"
     assert "ValueError: boom" in line["payload"]["traceback"]
+
+
+def test_validation_errors_do_not_reveal_the_input():
+    """自行以 pydantic 驗證資料而失敗時，訊息預設包含輸入值，例如訂單中的 email。"""
+
+    class Content(BaseModel):
+        email: str
+        items: list[int]
+
+    # traceback 會列出失敗的那一行原始碼，因此輸入值不可直接寫在該行
+    content = {"email": ["secret@example.com"], "items": [1, "secret-item"]}
+    try:
+        Content.model_validate(content)
+    except ValidationError as error:
+        described = format_exception(error)
+    assert "secret" not in described
+    assert "ValidationError" in described
+    assert "email（string_type）" in described
+    assert "items.1（int_parsing）" in described

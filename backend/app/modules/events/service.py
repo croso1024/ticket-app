@@ -8,28 +8,40 @@ from app.core.database import Database
 from app.core.errors import AppError, ErrorCode
 from app.modules.auth.roles import Role
 from app.modules.auth.service import User
-from app.modules.events.models import CreateEventRequest, Event
+from app.modules.events.models import CreateEventRequest, Event, SaleStatus
 
-# clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次。sale_status 的判斷順序見 docs/API.md
-_SELECT_EVENT = text("""
+# clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次
+_CLOCK = "(SELECT clock_timestamp() AS server_time) AS clock"
+# 判斷順序見 docs/API.md「活動」
+_SALE_STATUS = """
+    CASE
+        WHEN events.status <> 'published' THEN 'not_published'
+        WHEN clock.server_time >= events.sale_ends_at THEN 'ended'
+        WHEN clock.server_time < events.sale_starts_at THEN 'not_started'
+        ELSE 'on_sale'
+    END
+"""
+
+_SELECT_EVENT = text(f"""
     SELECT events.id, events.title, events.description, events.category, events.venue,
            events.status, events.sale_starts_at, events.sale_ends_at, events.version,
            events.created_by, events.created_at, clock.server_time,
-           CASE
-               WHEN events.status <> 'published' THEN 'not_published'
-               WHEN clock.server_time >= events.sale_ends_at THEN 'ended'
-               WHEN clock.server_time < events.sale_starts_at THEN 'not_started'
-               ELSE 'on_sale'
-           END AS sale_status,
+           {_SALE_STATUS} AS sale_status,
            (
                SELECT json_agg(
                    json_build_object('zone_code', zone_code, 'price', price) ORDER BY id
                )
                FROM event_zones WHERE event_id = events.id
            ) AS zones
-    FROM events CROSS JOIN (SELECT clock_timestamp() AS server_time) AS clock
+    FROM events CROSS JOIN {_CLOCK}
     WHERE events.id = :id
 """)
+
+_SELECT_SALE_STATUS = f"""
+    SELECT events.status, events.created_by, {_SALE_STATUS} AS sale_status
+    FROM events CROSS JOIN {_CLOCK}
+    WHERE events.id = :id
+"""
 
 
 async def create_event(db: Database, user: User, request: CreateEventRequest) -> Event:
@@ -112,6 +124,30 @@ async def load_visible_event(connection: AsyncConnection, user: User, event_id: 
     return event
 
 
+async def ensure_on_sale(connection: AsyncConnection, user: User, event_id: int) -> None:
+    """下單前檢查活動可見且在售票期間內，並防止活動在 transaction 結束前被刪除。
+
+    KEY SHARE 不與 `lock_event` 衝突，因此修改活動與提前結束售票不會和下單互相等待。
+    同時發生時，以這裡檢查的時間點為準（B30）。
+    """
+    result = await connection.execute(
+        text(f"{_SELECT_SALE_STATUS} FOR KEY SHARE OF events"), {"id": event_id}
+    )
+    event = result.one_or_none()
+    if event is None or (
+        event.status == "draft" and not _is_manager(user, created_by=event.created_by)
+    ):
+        raise AppError(ErrorCode.NOT_FOUND)
+    if event.sale_status != "on_sale":
+        raise AppError(ErrorCode.SALE_NOT_OPEN, details={"reason": event.sale_status})
+
+
+async def get_sale_status(connection: AsyncConnection, event_id: int) -> SaleStatus:
+    """目前的售票狀態，以資料庫時間判斷。活動必須存在。"""
+    result = await connection.execute(text(_SELECT_SALE_STATUS), {"id": event_id})
+    return result.one().sale_status
+
+
 def ensure_can_manage(user: User, event: Event) -> None:
     """修改、刪除、發布與匯入只限建立者與 Admin。"""
     if not _can_manage(user, event):
@@ -119,8 +155,12 @@ def ensure_can_manage(user: User, event: Event) -> None:
 
 
 def _can_manage(user: User, event: Event) -> bool:
+    return _is_manager(user, created_by=event.created_by)
+
+
+def _is_manager(user: User, *, created_by: int) -> bool:
     # 建立者被改為 Viewer 後不再具有建立者的權限，也看不到自己的草稿
-    return user.role is Role.ADMIN or (user.role is Role.USER and user.id == event.created_by)
+    return user.role is Role.ADMIN or (user.role is Role.USER and user.id == created_by)
 
 
 async def _has_seats(connection: AsyncConnection, event_id: int) -> bool:

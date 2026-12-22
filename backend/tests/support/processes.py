@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
+from tests.support.api import CALLBACK_SECRET
+
 BACKEND_ROOT = Path(__file__).parents[2]
 KILLED = -signal.SIGKILL
 START_TIMEOUT_SECONDS = 20.0
@@ -63,7 +65,7 @@ class ApiProcess(ManagedProcess):
 @contextmanager
 def api_process(database_url: str, **environ: str) -> Iterator[ApiProcess]:
     port = _free_port()
-    environ = {"API_PORT": str(port), **environ}
+    environ = {"API_PORT": str(port), "PAYMENT_CALLBACK_SECRET": CALLBACK_SECRET, **environ}
     with _start(["app.api"], database_url, environ) as (process, output):
         api = ApiProcess(process, output, port)
         api.wait_until_ready()

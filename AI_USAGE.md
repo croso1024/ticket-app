@@ -4,8 +4,8 @@
 
 | 工具 | 用途 |
 |---|---|
-| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～3 項的程式碼與測試 |
-| Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼 |
+| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～4 項的程式碼與測試 |
+| Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼；逐一拿掉訂票核心的保護並檢查測試是否失敗；撰寫 `kill -9` 與經由 Gateway 的測試。結果由主要的 agent 讀過並重跑後才採用 |
 
 ## AI 產生的程式碼錯誤
 
@@ -29,3 +29,10 @@
 | 14 | `backend/Dockerfile`、`payment-service/Dockerfile` | `COPY` 會保留主機上的檔案權限，之後切換為非 root 的使用者。程式碼以 `umask 077` 取得時，容器內無法讀取，所有服務都無法啟動 | 首次在 Mac 上執行測試時，初始化程序以 `PermissionError` 結束；當時切換分支的 shell 使用 `umask 077`，與 Mac 或 arm64 無關 | 切換使用者之前執行 `chmod -R a+rX`，並以 `umask 077` 重新 clone 後建置確認 | `a42b9c6` |
 | 15 | `compose.yaml` 的 `gateway` | port 開放給所有網路介面，而測試帳號使用 repo 內公開的預設密碼，同一個網路的裝置都能以 Admin 登入 | review PR #2 時，以區域網路的位址連線得到 200 | 預設只綁定 `127.0.0.1`，需要時以 `GATEWAY_BIND_ADDRESS` 開放 | `5f7d1e4` |
 | 16 | `backend/app/modules/events/router.py` 的 `publish_event` | 重送已發布的活動時，沒有發布任何內容，卻仍記錄 `event_published` | review PR #2 時重送 3 次，查詢日誌得到 3 筆 | `publish_event` 一併回傳這次是否真的發布，只在發布時記錄 | `fb84af2` |
+| 17 | `backend/tests/concurrency/test_orders.py`，以及 `DESIGN.md`「下訂單的保護」的說明 | 下單先鎖定活動，說明寫的理由是避免與刪除活動 deadlock，並附上測試。實際上寫入額度時的外鍵檢查已先取得同一把鎖，不會 deadlock，這個測試無法證明鎖有作用 | 拿掉活動的鎖之後，測試仍全部通過 | 找出真正的差別：活動正在刪除時，沒有鎖會得到 500 而不是 `not_found`。補上能證明的測試並修正說明 | 提交前修正，`47f63b3` |
+| 18 | `backend/app/modules/orders/expiry.py` 列出逾時訂單的查詢 | 以 `clock_timestamp()` 篩選。它的值在查詢途中會改變，PostgreSQL 無法用它搜尋索引，每秒的輪詢都讀過所有尚未到期的訂單。結果正確，功能測試看不出來 | 撰寫付款查詢時懷疑有相同問題，以 `EXPLAIN` 確認：5,000 筆未到期的訂單全部被讀取 | 改用 `now()`，並加入檢查讀取量的測試 | `c02841c` |
+| 19 | `backend/app/modules/orders/seats.py`、`state.py` 的索引 | 只確認索引存在。開賣後統計資料尚未更新時，PostgreSQL 會改用其他索引：整場只有一個區域時，售完後每次配位讀取 7,038 個 block。原本的測試在售完後才更新統計，因此沒有發現 | 獨立 review 的 sub-agent 在統計過舊的情況下重現。它建議的新索引在重現時證實仍不足夠 | 改寫查詢，讓不適合的索引無法使用，讀取量降為 21 個。測試改為先更新統計再寫入資料，並檢查實際的讀取量 | `9ee3b93` |
+| 20 | `backend/app/modules/payments/gateway.py` | 以 httpx 的 `timeout=5` 作為呼叫金流服務的上限。它分別套用於等待連線與每次讀取，不是總時間：對方緩慢地持續回應時，上限 1 秒的呼叫花了 7 秒 | 獨立 review 的 sub-agent 以緩慢回應的伺服器重現 | 以 `asyncio.timeout` 限制整個呼叫 | `2f153d9` |
+| 21 | 訂票核心的併發測試 | 拿掉部分保護後，測試仍全部通過：領取付款的鎖、冪等的鎖與查詢的順序、鎖定與讀取時間合為同一個敘述、釋放座位的條件，以及逾時釋放前的重新確認。另有一個測試在保護消失時不會失敗，而是永遠停住。原因多為兩個操作沒有真正重疊，或第二層保護讓資料仍然正確，只留下錯誤的日誌 | 逐一拿掉每一項保護後重跑測試 | 補上以鎖與檢查點固定先後順序的測試，加上時間上限，並檢查 worker 沒有失敗的日誌。再次拿掉後都會失敗 | `af58b96`、`ea19021` |
+| 22 | `backend/app/core/logs.py` 的 `format_exception` | 訂單查詢以 pydantic 驗證含有 email 的資料，失敗時的訊息包含輸入值，會寫入日誌。`docs/PLAN.md` 已註明須先處理，實作時仍遺漏 | 完成後逐項核對 `docs/PLAN.md` 的清單 | 只保留欄位與錯誤類型 | `61bc2ae` |
+| 23 | `backend/app/worker/runner.py` 的 `process_each` | 只將 `Exception` 視為失敗。某一筆等待的 task 被取消時，該筆沒有處理完，卻視為成功且沒有日誌。與第 10 項為同一類錯誤 | 獨立 review 的 sub-agent 重現 | 將 `CancelledError` 也視為失敗並記錄；整批被取消時仍會中斷 | `2f153d9` |

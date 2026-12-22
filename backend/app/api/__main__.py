@@ -6,7 +6,7 @@ import sys
 import uvicorn
 
 from app.api.app import create_app
-from app.core.config import ConfigError, Settings
+from app.core.config import ApiSettings, ConfigError
 
 HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
@@ -14,7 +14,7 @@ DEFAULT_PORT = 8000
 
 def main() -> int:
     try:
-        settings = Settings.load()
+        settings = ApiSettings.load()
     except ConfigError as error:
         print("環境變數設定錯誤，拒絕啟動：", file=sys.stderr)
         for problem in error.problems:

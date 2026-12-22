@@ -1,5 +1,7 @@
+import asyncio
 import io
 import json
+import time
 
 import httpx
 import pytest
@@ -21,7 +23,8 @@ class PaymentServiceStub:
         client = create_payment_http_client(
             "http://payment-service:8000", timeout_seconds=1, transport=httpx.MockTransport(self)
         )
-        self.gateway = HttpPaymentGateway(client, ServiceLogger("api", None, stream=io.StringIO()))
+        logs = ServiceLogger("api", None, stream=io.StringIO())
+        self.gateway = HttpPaymentGateway(client, logs, timeout_seconds=1)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -87,3 +90,28 @@ async def test_connection_failure_is_wrapped(operation):
     stub.error = httpx.ReadTimeout("逾時")
     with pytest.raises(PaymentGatewayError, match="ReadTimeout"):
         await CALLS[operation](stub.gateway)
+
+
+@pytest.mark.parametrize("operation", CALLS)
+async def test_total_time_is_limited(operation):
+    """httpx 的上限分別套用於每次讀取，對方緩慢地持續回應時不會逾時，因此必須另外限制總時間。"""
+
+    async def respond_forever(_: httpx.Request) -> httpx.Response:
+        async def body():
+            while True:
+                await asyncio.sleep(0.02)
+                yield b" "
+
+        return httpx.Response(200, content=body())
+
+    client = create_payment_http_client(
+        "http://payment-service:8000",
+        timeout_seconds=0.1,
+        transport=httpx.MockTransport(respond_forever),
+    )
+    logs = ServiceLogger("api", None, stream=io.StringIO())
+    started = time.monotonic()
+    async with asyncio.timeout(3):
+        with pytest.raises(PaymentGatewayError, match="TimeoutError"):
+            await CALLS[operation](HttpPaymentGateway(client, logs, timeout_seconds=0.1))
+    assert time.monotonic() - started < 1

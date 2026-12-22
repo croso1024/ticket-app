@@ -9,7 +9,7 @@ from app.core.context import RequestContext, bind_context, current_context
 from app.core.database import DatabaseUnavailableError
 from app.core.logs import ServiceLogger
 from app.worker import runner
-from app.worker.runner import WorkerTask, WorkerTaskStoppedError, run_tasks
+from app.worker.runner import WorkerTask, WorkerTaskStoppedError, process_each, run_tasks
 
 
 class Harness:
@@ -180,3 +180,38 @@ async def test_stuck_task_is_interrupted_when_stopping(monkeypatch):
 
     await harness.run(WorkerTask("stuck", 60, run_once))
     assert harness.events[-1]["event"] == "worker_task_interrupted"
+
+
+async def test_cancelled_item_is_reported_as_a_failure():
+    """處理途中等待的 task 被取消時，不可視為成功而沒有任何日誌，也不影響其他筆。"""
+    harness = Harness()
+    items = [SimpleNamespace(request_id="cancelled"), SimpleNamespace(request_id="healthy")]
+    handled = []
+
+    async def handle(_, item) -> None:
+        if item.request_id == "cancelled":
+            task = asyncio.create_task(asyncio.sleep(60))
+            task.cancel()
+            await task
+        handled.append(item.request_id)
+
+    assert not await process_each(harness.runtime, "test", items, handle, concurrency=1)
+    assert handled == ["healthy"]
+    [failure] = harness.events
+    assert (failure["event"], failure["request_id"]) == ("worker_task_failed", "cancelled")
+
+
+async def test_cancelling_the_batch_is_not_swallowed():
+    harness = Harness()
+    items = [SimpleNamespace(request_id="a")]
+    started = asyncio.Event()
+
+    async def handle(_, __) -> None:
+        started.set()
+        await asyncio.sleep(60)
+
+    batch = asyncio.create_task(process_each(harness.runtime, "test", items, handle, concurrency=1))
+    await started.wait()
+    batch.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await batch

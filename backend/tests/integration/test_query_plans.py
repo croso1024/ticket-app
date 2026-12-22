@@ -1,0 +1,136 @@
+"""每次下單或輪詢都會執行的查詢，成本不可隨座位數或訂單數增加。
+
+開賣後的一分鐘內，PostgreSQL 通常還沒更新統計資料，會依開賣前的內容選擇索引。因此這裡都是先更新
+統計，再寫入大量資料，並以實際讀取的 block 數判斷，而不是只確認索引存在。
+"""
+
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+
+from app.modules.orders import expiry, queries, seats, state
+from app.modules.payments import jobs
+from tests.support.accounts import sign_in
+from tests.support.events import create_draft
+
+ROWS = 5000
+# 走對索引時最多約 20 個 block，讀過所有資料則是 70 個以上
+MAX_BLOCKS = 30
+
+
+async def blocks_read(api, query: str, parameters: dict[str, Any]) -> int:
+    async with api.runtime.db.transaction() as connection:
+        statement = text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {query}")
+        # 第一次執行會清除索引中剛失效的項目。正式執行時由持續湧入的請求分攤，因此量測第二次
+        await connection.execute(statement, parameters)
+        [plan] = (await connection.execute(statement, parameters)).scalar_one()
+    return plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"]
+
+
+async def add_seats(sql, event: dict[str, Any], count: int) -> None:
+    await sql.execute(
+        """
+        INSERT INTO seats (event_id, zone_id, row_label, seat_number)
+        SELECT event_id, id, 'x', number FROM event_zones, generate_series(1, $2::int) AS number
+        WHERE event_id = $1 AND zone_code = 'A'
+        """,
+        event["id"],
+        count,
+    )
+
+
+async def add_orders(sql, event: dict[str, Any], user_ids: list[int], status: str) -> None:
+    """每位使用者輪流各一筆，共 ROWS 筆。只供查詢計畫使用，沒有明細。"""
+    await sql.execute(
+        """
+        INSERT INTO orders (event_id, user_id, status, subtotal, service_fee, total,
+                            hold_expires_at, request_id, created_at)
+        SELECT $1, ($2::bigint[])[1 + number % cardinality($2::bigint[])], $3, 0, 0, 0,
+               now() + interval '5 minutes', 'req', now()
+        FROM generate_series(1, $4::int) AS number
+        """,
+        event["id"],
+        user_ids,
+        status,
+        ROWS,
+    )
+
+
+@pytest.fixture
+async def owner(api):
+    return await sign_in(api)
+
+
+async def test_allocation_after_the_zone_sold_out(api, sql, owner):
+    """整場只有一個區域，統計停留在全部可購買時，最容易選錯索引。"""
+    event = await create_draft(api, owner)
+    await add_seats(sql, event, ROWS)
+    await sql.execute("VACUUM ANALYZE seats")
+    await sql.execute("ALTER TABLE seats DROP CONSTRAINT seats_order_id_fkey")
+    try:
+        await sql.execute("UPDATE seats SET status = 'sold', order_id = 1")
+        zone_id = await sql.fetchval("SELECT min(zone_id) FROM seats")
+        parameters = {"zone_id": zone_id, "quantity": 2}
+        assert await blocks_read(api, seats.PICK_IN_ZONE, parameters) <= MAX_BLOCKS
+    finally:
+        await sql.execute("TRUNCATE seats CASCADE")
+        await sql.execute(
+            "ALTER TABLE seats ADD CONSTRAINT seats_order_id_fkey"
+            " FOREIGN KEY (order_id) REFERENCES orders (id)"
+        )
+
+
+async def test_specified_seats_of_a_newly_imported_event(api, sql, owner):
+    await add_seats(sql, await create_draft(api, owner), ROWS)
+    await sql.execute("VACUUM ANALYZE seats")
+    await add_seats(sql, await create_draft(api, owner), ROWS)
+    seat_ids = [
+        row["id"] for row in await sql.fetch("SELECT id FROM seats ORDER BY id DESC LIMIT 4")
+    ]
+    assert await blocks_read(api, seats.FIND_SPECIFIED, {"seat_ids": seat_ids}) <= MAX_BLOCKS
+
+
+@pytest.fixture
+async def rush(api, sql, owner) -> dict[str, Any]:
+    """已有一場結束的活動，統計更新後，新的活動湧入大量未付款的訂單。"""
+    rows = await sql.fetch("""
+        INSERT INTO users (email, password_hash, role)
+        SELECT number || '@example.com', 'unused', 'user' FROM generate_series(1, 2500) AS number
+        RETURNING id
+    """)
+    user_ids = [row["id"] for row in rows]
+    await add_orders(sql, await create_draft(api, owner), user_ids, "paid")
+    await sql.execute("VACUUM ANALYZE orders")
+    event = await create_draft(api, owner)
+    await add_orders(sql, event, user_ids, "pending_payment")
+    return {"user_id": user_ids[0], "event_id": event["id"]}
+
+
+async def test_overdue_orders_of_the_buyer(api, rush):
+    """每次下單都會執行，不可讀過其他人尚未到期的訂單。"""
+    assert await blocks_read(api, state.LOCK_OVERDUE, rush) <= MAX_BLOCKS
+
+
+async def test_order_list_of_the_buyer(api, rush):
+    query, parameters = queries.build_list_query(
+        **rush, statuses=["pending_payment", "paid"], limit=20, before_id=None
+    )
+    # 每筆都要取得活動、使用者、明細與付款，因此上限較高
+    assert await blocks_read(api, query, parameters) <= 2 * MAX_BLOCKS
+
+
+@pytest.mark.parametrize(
+    ("query", "parameters"),
+    [
+        (expiry.LIST_OVERDUE, {"limit": 100}),
+        (jobs.SELECT_DUE, {"limit": 20, "status": "processing"}),
+    ],
+)
+async def test_polling_does_not_read_items_that_are_not_due(api, sql, rush, query, parameters):
+    await sql.execute("""
+        INSERT INTO payments (order_id, amount, request_id, next_attempt_at)
+        SELECT id, total, 'req', now() + interval '10 seconds' FROM orders
+        WHERE status = 'pending_payment'
+    """)
+    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS

@@ -4,14 +4,14 @@
 
 ## 目前狀態
 
-- **已完成**：開工前的設計、模擬金流服務，以及工作項目第 1～3 項（專案骨架、帳號與權限、活動最小版）。啟動方式、測試指令與測試帳號見 `README.md`。
-- **分支**：第 1～3 項在 `feat/platform-foundation`，尚未合併到 `main`。
-- **下一步**：第 4 項「訂票核心」。開始前先看[後續項目須補上的內容](#後續項目須補上的內容)。
-- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。以上在 Linux（amd64）與 Mac（arm64，OrbStack）皆已執行。
+- **已完成**：開工前的設計、模擬金流服務，以及工作項目第 1～4 項（專案骨架、帳號與權限、活動最小版、訂票核心）。啟動方式、測試指令與測試帳號見 `README.md`。
+- **分支**：第 1～3 項已合併到 `main`（PR #2）。第 4 項在 `feat/booking-core`，等待合併。
+- **下一步**：第 5 項「情境 A 小規模試跑」。開始前先看[後續項目須補上的內容](#後續項目須補上的內容)。
+- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。以上在 Linux（amd64）與 Mac（arm64，OrbStack）皆已執行。第 4 項只在 Mac 上執行：經由 Gateway 完成下單、付款、回呼、取消與退款；程序在 7 個位置被 `kill -9` 後自行收斂；逐一拿掉保護後測試會失敗。
 - **未驗證**：
   - 尚未在 Windows 上啟動。
   - 尚未進行壓測，也沒有測試長時間執行與記憶體達到上限時的行為。
-  - 金流回呼、訂單與 WebSocket 的端點尚未實作。金流服務送出的回呼目前會得到 404。
+  - WebSocket 的端點尚未實作。
 - **期限**：**2026-12-24 上午 10:00 前交付**（使用者告知，題目原文沒有寫）。以 AI Agent 輔助開發。
 
 ## 開工前的設計
@@ -41,8 +41,9 @@
   - 標準：三種角色皆可登入，登出後憑證立即失效，授權測試通過
 - [x] **3. 活動最小版**：建立與發布，座位先以腳本產生
   - 標準：能產生情境 A 所需的 10,000 個座位
-- [ ] **4. 訂票核心**：鎖位、配位、限購、冪等、模擬金流、取消、逾時釋放，並在同一個 transaction 寫入座位事件
+- [x] **4. 訂票核心**：鎖位、配位、限購、冪等、模擬金流、取消、逾時釋放，並在同一個 transaction 寫入座位事件
   - 標準：併發測試通過，且拿掉保護機制後會失敗
+  - 座位事件只寫入，編號於第 7 項實作
 - [ ] **5. 情境 A 小規模試跑**：含一致性檢查腳本
   - 標準：一致性零錯誤，並找出第一個瓶頸
 - [ ] **6. 座位匯入**
@@ -50,7 +51,7 @@
 
 ### Day 2
 
-- [ ] **7. 即時推送與搶票介面**
+- [ ] **7. 即時推送與搶票介面**：包含座位事件的編號、座位配置與狀態的端點
   - 標準：斷線重連後畫面正確
 - [ ] **8. 活動其餘功能**：分頁、篩選、排序、同時編輯、刪除、停售
   - 標準：持續寫入時翻頁不重複、不遺漏；同時編輯不互相覆蓋
@@ -65,22 +66,19 @@
 
 ### 後續項目須補上的內容
 
-第 1～3 項只建立當下需要的資料表，因此留下以下項目，由各項工作補上：
+前面的工作只實作當下需要的部分，因此留下以下項目，由各項工作補上：
 
-**第 4 項：訂票核心**
+**新增背景工作時**
 
-| 項目 | 內容 |
-|---|---|
-| `seats.order_id` 的外鍵 | 目前為沒有外鍵的 `bigint`。建立 `orders` 後補上 `REFERENCES orders (id)`。「`available` 時沒有訂單，其他狀態必須有訂單」的限制已經存在 |
-| `orders.event_id` 的外鍵 | 不使用 `ON DELETE CASCADE`，才能阻止刪除有訂單的活動（E4）。`event_zones` 與 `seats` 會隨活動一起刪除 |
-| 配位使用的索引 | `seats` 目前有唯一限制（區域、排、號）與 `event_id` 的索引，沒有包含 `status` 的索引 |
-| `PAYMENT_CALLBACK_SECRET` | 目前只提供給金流服務。須加入 `Settings` 與 `compose.yaml` 的 `api` 環境變數，兩邊使用相同的預設值 |
-| 回呼端點 | `POST /payments/callback` 以 `@public(...)` 宣告，已列在 `docs/API.md` 的不需登入清單。先以 `await request.body()` 的原始內容驗證簽章，再以 `parse_body` 解析。沒有驗證簽章時，授權測試會失敗 |
-| 保存業務失敗（B17） | 在 `db.transaction()` 內以 `connection.begin_nested()` 執行可能失敗的步驟，於區塊外接住 `AppError` 並保存結果，離開 transaction 後再丟出。重送時以 `ErrorCode.from_code` 還原，並以 `AppError(headers=...)` 加上 `Idempotency-Replayed` |
-| 背景工作 | 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記，輪詢間隔加入 `Settings`。處理每筆工作時以 `bind_context(RequestContext(request_id=...))` 包住，失敗的日誌才會帶上該筆工作的編號（M13） |
-| 金流的替身 | 測試的 `payment_service_url` 刻意無法連線。需要時以 `dataclasses.replace(app.state.runtime, payments=...)` 替換 |
-| 檢查點 | 在 `backend/app/core/checkpoints.py` 的 `Checkpoint` 新增名稱，並在程式的對應位置呼叫 |
-| 日誌中的輸入值 | `format_exception` 只省略資料庫錯誤的內容。在 worker 或端點內自行以 pydantic 驗證而失敗時，訊息包含輸入值，會寫入日誌。目前的端點不會發生；自行驗證資料之前，須先在 `backend/app/core/logs.py` 的 `_describe` 改為只保留欄位與錯誤類型 |
+- 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記。領取一批後以 `process_each` 處理：每筆的日誌帶有各自的請求編號，一筆失敗不影響其他筆。
+- 每次請求或輪詢都執行的查詢，加入 `backend/tests/integration/test_query_plans.py`。統計資料過舊時 PostgreSQL 可能選錯索引，索引存在不代表會使用。
+- 輪詢的查詢不可使用 `clock_timestamp()` 篩選：PostgreSQL 無法用它搜尋索引，每次都要讀過所有資料。單獨執行的查詢使用 `now()`。
+- 測試以 `backend/tests/support/worker.py` 的 `run_task` 執行一次指定的工作。
+
+**第 5 項：試跑**
+
+- 一致性檢查的內容已在 `backend/app/tools/consistency.py`，併發測試每次結束時都會執行。只需加上指令列的進入點。
+- 目前沒有查詢座位編號的 API。壓測腳本需要指定座位時，可由資料庫取得編號，或等第 7 項的座位配置端點。
 
 **第 6 項：座位匯入**
 
@@ -90,14 +88,20 @@
 | 建立匯入 job 與寫入座位 | 先呼叫 `lock_event` 再檢查狀態，與發布互斥 |
 | 上傳大小 | Gateway 目前對所有路徑限制為 1MB。匯入的路徑須另外放寬到 20MB 以上，由 API 回覆 `file_too_large` 的 `details` |
 | 未登入的上傳 | Gateway 預設會先收完整個內容才轉送，API 的授權檢查因此太晚執行。匯入的路徑須設定 `proxy_request_buffering off`，未登入的人才無法讓系統接收 20MB 的檔案 |
+| 上傳途中斷線 | 設定 `proxy_request_buffering off` 之後，讀取內容時可能得到 `ClientDisconnect`。目前會記為未預期的錯誤並計入錯誤率（M2），須另外處理 |
 
 **其他**
 
 | 項目 | 內容 |
 |---|---|
+| 第 7 項：座位事件的編號 | `seat_events` 已有事件，但 `seq` 皆為空。在 `backend/app/worker/tasks.py` 登記編號的工作，第一次執行時會處理先前累積的事件，須分批進行 |
 | 第 7 項：WebSocket | Gateway 尚未轉送 `Upgrade` 標頭。啟動檢查與授權測試目前拒絕所有 WebSocket 路由，須先支援以 `@requires_login` 宣告的 WebSocket，並比對 `docs/API.md` 中的 `WS`。`Origin` 檢查已涵蓋 WebSocket |
 | 第 7 項：操作介面 | Gateway 對 `/api/v1/` 以外的路徑一律回覆 404，須改為提供前端檔案 |
 | 第 8 項：刪除活動 | Nginx 將 `DELETE` 視為可重複執行，連線中斷時會改送到另一個副本。第一次可能已經刪除成功，因此使用者會收到 404 |
+| 第 8 項：刪除活動的鎖 | 先確認沒有訂單，再以 `FOR UPDATE` 鎖定活動，鎖定後重新確認（E4）。`lock_event` 的 `FOR NO KEY UPDATE` 擋不住下單。持續有人下單時 `FOR UPDATE` 可能一直等待，因此必須先檢查 |
+| 第 8 項：提前結束售票 | 使用 `lock_event`，不可使用 `FOR UPDATE`：40 條連線持續下單時實測等待 6.9 秒，直到負載停止才取得鎖。與下單同時發生時的結果見 B30 |
+| 第 9 項：退款的告警 | 等待時間由 `payments` 中開始等待退款的時間計算，不可使用下次重試時間，因為每次領取都會往後延（B20、M11） |
+| 第 10 項：匯出時的快照 | 不可在整個匯出期間持有同一個快照，否則配位會變慢（`DESIGN.md`「配位使用的索引」） |
 | 第 9 項：使用者管理 | 以 `set_role`、`set_active` 修改，兩者已包含憑證失效；操作者的檢查（A9、A10）須另外實作。A10 必須在 transaction 內重新確認操作者仍是 Admin，不可只依賴 `CurrentUserDep` |
 
 ### 待觀察

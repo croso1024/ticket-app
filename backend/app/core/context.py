@@ -26,6 +26,14 @@ def current_context() -> RequestContext | None:
     return _current.get()
 
 
+def current_request_id() -> str:
+    """寫入資料時記錄的請求編號，供背景工作沿用（M13）。只能在處理請求時呼叫。"""
+    context = _current.get()
+    if context is None or context.request_id is None:
+        raise RuntimeError("目前沒有正在處理的請求")
+    return context.request_id
+
+
 def get_failed_context(error: Exception) -> RequestContext | None:
     """例外發生時的 context。離開 `bind_context` 的區塊後才記錄例外時，仍能得知屬於哪一筆工作。"""
     return getattr(error, _FAILED_CONTEXT, None)

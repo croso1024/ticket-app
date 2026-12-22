@@ -17,7 +17,8 @@
 - 活動與訂單的回應包含 `server_time`（取自資料庫）；列表放在最外層，與 `items` 並列。
 - 除了座位配置，所有回應都帶 `Cache-Control: no-store`。
 - 請求內容以 `application/json` 傳送（匯入除外）。含有未定義的欄位時回覆 `validation_failed`，避免拼錯欄位名稱卻以為已生效。
-- 文字欄位會移除前後的空白，且不可包含換行與 tab 以外的控制字元。密碼不做任何處理。
+- 文字欄位會移除前後的空白，且不可包含控制字元；只有活動的 `description` 可包含換行與 tab。密碼不做任何處理。
+- 傳入的時間為 ISO 8601 格式，必須包含時區，年份介於 2000 與 2100。回傳的時間一律為 UTC。
 
 ### 登入憑證
 
@@ -110,6 +111,12 @@
   - 已發布後，內容只要包含 `zones`、`sale_starts_at` 或 `sale_ends_at` 即回覆 `event_already_published`，不比較值是否相同。
   - `zones` 為完整清單，以 `zone_code` 對應既有的區域。移除已有座位的區域時回覆 `zone_has_seats`；變更代碼視為移除後新增。
   - 匯入執行中只拒絕修改 `zones`，其餘欄位可照常修改。
+- **發布**：先檢查資源與權限，再依序判斷下列條件，遇到第一個符合的即回覆：
+  1. 已發布：200 與目前的內容，不比對 `version`。發布成功但回應遺失時，重送使用的仍是舊的 `version`。
+  2. `version_conflict`
+  3. `import_in_progress`
+  4. `sale_period_ended`
+  5. `event_has_no_seats`
 - **提前結束售票**：尚未開賣的活動也可使用，此時 `sale_ends_at` 會早於 `sale_starts_at`；資料庫限制與售票狀態的判斷都必須允許。售票已結束時回覆 200，不改變時間。
 
 ### 座位
@@ -224,7 +231,18 @@
 - `status` 為 `draft` 或 `published`。
 - `sale_status` 由資料庫時間計算，依序判斷 `not_published`、`ended`、`not_started`、`on_sale`。前三者與 `sale_not_open` 的原因相同。
 - 倒數以 `server_time` 校正（E10）。前端收到 `sale_not_open` 後重新取得活動。
-- 建立時提供 `title`、`description`、`category`、`venue`、`sale_starts_at`、`sale_ends_at`、`zones`，其餘由後端產生。
+- `zones` 依建立時的順序排列。
+- 建立時提供下列欄位，其餘由後端產生：
+
+| 欄位 | 限制 |
+|---|---|
+| `title`、`venue` | 1～200 個字元 |
+| `description` | 最多 5000 個字元。可省略，預設為空字串 |
+| `category` | 1～50 個字元 |
+| `sale_starts_at`、`sale_ends_at` | 結束必須晚於開始，可早於目前時間；發布時才檢查是否已結束（E11） |
+| `zones` | 1～100 個，`zone_code` 不可重複 |
+| `zones[].zone_code` | 1～20 個字元，區分大小寫 |
+| `zones[].price` | 0～10,000,000 的整數，單位為元 |
 
 ### 建立訂單
 

@@ -22,6 +22,10 @@ class Checkpoint(StrEnum):
     WORKER_STARTED = "worker.started"
     # 登入時密碼已驗證，尚未建立憑證
     LOGIN_PASSWORD_VERIFIED = "auth.login.password_verified"
+    # 建立活動的 transaction 已提交，尚未回應
+    EVENT_CREATED = "events.create.committed"
+    # 發布時已鎖定活動，尚未檢查狀態
+    EVENT_PUBLISH_LOCKED = "events.publish.locked"
 
 
 class PauseGate:

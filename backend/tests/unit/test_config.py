@@ -39,6 +39,21 @@ def test_allowed_origins_are_separated_by_comma(monkeypatch):
     }
 
 
+def test_default_ports_are_removed_from_allowed_origins(monkeypatch):
+    # GATEWAY_PORT=80 時，瀏覽器送出的是 http://localhost
+    monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
+    monkeypatch.setenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:80,https://a.example.com:443,http://b.example.com:443,http://c:8080",
+    )
+    assert Settings.load().allowed_origins == {
+        "http://localhost",
+        "https://a.example.com",
+        "http://b.example.com:443",
+        "http://c:8080",
+    }
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [

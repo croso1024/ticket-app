@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from app.core.checkpoints import Checkpoint
 
 _ORIGIN = re.compile(r"https?://[^/\s,]+")
+_DEFAULT_PORTS = {"http": ":80", "https": ":443"}
 
 
 class ConfigError(Exception):
@@ -65,7 +66,10 @@ class Settings(BaseSettings):
         # 瀏覽器送出的 Origin 沒有路徑與結尾的斜線，設定錯誤時會全部被拒絕，因此啟動時就檢查
         if any(_ORIGIN.fullmatch(origin) is None for origin in origins):
             raise ValueError("每一項必須是 http(s)://主機[:port]，不含路徑與結尾的斜線")
-        return origins
+        # 瀏覽器會省略預設的 port
+        return frozenset(
+            origin.removesuffix(_DEFAULT_PORTS[origin.partition("://")[0]]) for origin in origins
+        )
 
     @classmethod
     def load(cls) -> Self:

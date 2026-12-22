@@ -29,3 +29,4 @@
 | 14 | `backend/Dockerfile`、`payment-service/Dockerfile` | `COPY` 會保留主機上的檔案權限，之後切換為非 root 的使用者。程式碼以 `umask 077` 取得時，容器內無法讀取，所有服務都無法啟動 | 首次在 Mac 上執行測試時，初始化程序以 `PermissionError` 結束；當時切換分支的 shell 使用 `umask 077`，與 Mac 或 arm64 無關 | 切換使用者之前執行 `chmod -R a+rX`，並以 `umask 077` 重新 clone 後建置確認 | `a42b9c6` |
 | 15 | `compose.yaml` 的 `gateway` | port 開放給所有網路介面，而測試帳號使用 repo 內公開的預設密碼，同一個網路的裝置都能以 Admin 登入 | review PR #2 時，以區域網路的位址連線得到 200 | 預設只綁定 `127.0.0.1`，需要時以 `GATEWAY_BIND_ADDRESS` 開放 | `5f7d1e4` |
 | 16 | `backend/app/modules/events/router.py` 的 `publish_event` | 重送已發布的活動時，沒有發布任何內容，卻仍記錄 `event_published` | review PR #2 時重送 3 次，查詢日誌得到 3 筆 | `publish_event` 一併回傳這次是否真的發布，只在發布時記錄 | `fb84af2` |
+| 17 | `frontend/vite.config.ts` 的 MSW 套件 | 註解寫著「正式建置不包含 mock 的 worker script」，實際上此套件在建置時也會輸出 `mockServiceWorker.js`。正式環境若提供此檔案，等於公開一個可攔截所有請求的 script | 建置 Gateway 後列出容器內的檔案 | 只在開發伺服器啟用此套件，並測試 Gateway 對此路徑回覆 404 | 提交前修正 |

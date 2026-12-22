@@ -9,6 +9,11 @@ class ErrorCode(Enum):
     """每個 code 固定對應一個狀態碼與預設訊息。前端只依 code 判斷，既有的 code 不可改變意義。"""
 
     BAD_REQUEST = ("bad_request", 400, "無法解析請求")
+    IDEMPOTENCY_KEY_REQUIRED = (
+        "idempotency_key_required",
+        400,
+        "缺少 Idempotency-Key 標頭",
+    )
     UNAUTHENTICATED = ("unauthenticated", 401, "請先登入")
     INVALID_CREDENTIALS = ("invalid_credentials", 401, "帳號或密碼錯誤")
     FORBIDDEN = ("forbidden", 403, "沒有權限執行此操作")
@@ -19,6 +24,15 @@ class ErrorCode(Enum):
     VERSION_CONFLICT = ("version_conflict", 409, "活動已被其他人修改，請重新取得後再試")
     EVENT_HAS_NO_SEATS = ("event_has_no_seats", 409, "活動還沒有座位，無法發布")
     SALE_PERIOD_ENDED = ("sale_period_ended", 409, "售票結束時間已過，請先修改售票時間")
+    SALE_NOT_OPEN = ("sale_not_open", 409, "目前不在售票期間")
+    PURCHASE_LIMIT_EXCEEDED = ("purchase_limit_exceeded", 409, "每人每場活動最多購買 4 張")
+    SEATS_UNAVAILABLE = ("seats_unavailable", 409, "座位已被選走，請重新選擇")
+    IDEMPOTENCY_IN_PROGRESS = ("idempotency_in_progress", 409, "相同的請求仍在處理中，請稍後再試")
+    IDEMPOTENCY_KEY_REUSED = (
+        "idempotency_key_reused",
+        422,
+        "此 Idempotency-Key 已用於內容不同的請求",
+    )
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
     INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
     SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")

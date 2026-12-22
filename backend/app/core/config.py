@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # A14：以逗號分隔。NoDecode 讓 pydantic-settings 不把內容當成 JSON 解析
     allowed_origins: Annotated[frozenset[str], NoDecode] = frozenset()
 
+    # 鎖位保留的時間（B1）。修改後只影響新的訂單
+    order_hold_seconds: Annotated[int, Field(ge=1, le=86_400)] = 300
+
     session_ttl_hours: Annotated[int, Field(ge=1, le=24 * 365)] = 24 * 7
     # 只在以 https 提供服務時開啟，否則瀏覽器不會送出 cookie
     session_cookie_secure: bool = False

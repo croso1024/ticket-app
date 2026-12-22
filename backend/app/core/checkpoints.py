@@ -26,6 +26,12 @@ class Checkpoint(StrEnum):
     EVENT_CREATED = "events.create.committed"
     # 發布時已鎖定活動，尚未檢查狀態
     EVENT_PUBLISH_LOCKED = "events.publish.locked"
+    # 下單時已取得 idempotency key 的鎖並確認沒有既有結果
+    ORDER_KEY_LOCKED = "orders.create.key_locked"
+    # 下單時已鎖定座位，尚未建立訂單
+    ORDER_SEATS_LOCKED = "orders.create.seats_locked"
+    # 下單的 transaction 已提交，尚未回應
+    ORDER_CREATED = "orders.create.committed"
 
 
 class PauseGate:

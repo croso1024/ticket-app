@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+from datetime import timedelta
 
+import asyncpg
 import pytest
 import time_machine
 
@@ -132,6 +134,29 @@ async def test_session_cookie_attributes(api, database_url):
         response = await secure_api.client.post("/auth/login", json=credentials)
     attributes = response.headers["Set-Cookie"].lower().split("; ")
     assert {"secure", "max-age=3600"} <= set(attributes)
+
+
+@pytest.mark.parametrize("hours", [1, 168])
+async def test_session_lifetime_is_enforced_by_the_database(database_url, sql, hours):
+    """cookie 的期限可由客戶端竄改，因此資料庫也必須記錄到期時間（A15）。"""
+    async with running_api(make_settings(database_url, session_ttl_hours=hours)) as api:
+        await sign_in(api)
+    lifetime = await sql.fetchval("SELECT expires_at - now() FROM sessions")
+    assert timedelta(hours=hours, minutes=-1) < lifetime <= timedelta(hours=hours)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE users SET role = 'owner'",
+        "UPDATE users SET email = 'User@example.com'",
+        "UPDATE sessions SET token_hash = '\\x00'",
+    ],
+)
+async def test_invalid_data_is_rejected_by_the_database(api, sql, statement):
+    await sign_in(api)
+    with pytest.raises(asyncpg.CheckViolationError):
+        await sql.execute(statement)
 
 
 async def test_only_the_hash_of_the_token_is_stored(api, sql):

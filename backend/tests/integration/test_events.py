@@ -36,6 +36,8 @@ async def test_create_returns_the_documented_content(api, sql):
         title="  冬日星光演唱會 ",
         sale_starts_at="2026-12-24T12:00:00+08:00",
         sale_ends_at="2026-12-31T10:00:00Z",
+        # 依建立時的順序回傳，不依代碼排序
+        zones=[{"zone_code": "B", "price": 3600}, {"zone_code": "A", "price": 4800}],
     )
     response = await owner.client.post("/events", json=request)
     assert response.status_code == 201
@@ -53,7 +55,7 @@ async def test_create_returns_the_documented_content(api, sql):
         "sale_status": "not_published",
         "sale_starts_at": "2026-12-24T04:00:00Z",
         "sale_ends_at": "2026-12-31T10:00:00Z",
-        "zones": [{"zone_code": "A", "price": 4800}, {"zone_code": "B", "price": 3600}],
+        "zones": [{"zone_code": "B", "price": 3600}, {"zone_code": "A", "price": 4800}],
         "version": 1,
         "created_by": owner.user.id,
     }
@@ -76,10 +78,15 @@ async def test_description_is_optional(api):
         ({"title": "a" * 201}, "title"),
         ({"title": "第一行\n第二行"}, "title"),
         ({"title": "a\x00"}, "title"),
+        ({"title": "a\x7f"}, "title"),
+        ({"title": "a\x85b"}, "title"),
         ({"title": 1}, "title"),
         ({"description": "a\x00"}, "description"),
+        ({"description": "a" * 5001}, "description"),
         ({"category": ""}, "category"),
+        ({"category": "a" * 51}, "category"),
         ({"venue": None}, "venue"),
+        ({"venue": "a" * 201}, "venue"),
         ({"sale_starts_at": "2026-12-24T12:00:00"}, "sale_starts_at"),
         ({"sale_starts_at": "2026-12-24"}, "sale_starts_at"),
         ({"sale_starts_at": 1_766_000_000}, "sale_starts_at"),
@@ -97,6 +104,7 @@ async def test_description_is_optional(api):
         ({"zones": [{"zone_code": "A", "price": "100"}]}, "zones.0.price"),
         ({"zones": [{"zone_code": "A", "price": True}]}, "zones.0.price"),
         ({"zones": [{"zone_code": "", "price": 1}]}, "zones.0.zone_code"),
+        ({"zones": [{"zone_code": "a" * 21, "price": 1}]}, "zones.0.zone_code"),
         ({"status": "published"}, "status"),
         ({"created_by": 1}, "created_by"),
     ],
@@ -252,6 +260,22 @@ async def test_draft_with_ended_sale_period_cannot_be_published(api, sql, hours)
         assert (await publish(owner.client, draft)).status_code == 200
 
 
+async def test_publish_conditions_are_checked_in_the_documented_order(api, sql):
+    """同時不符合多項時，依 docs/API.md「發布」的順序回覆第一項。"""
+    owner, other = await sign_in(api), await sign_in(api)
+    draft = await create_draft(api, owner)
+    await sql.execute("UPDATE events SET sale_ends_at = now(), version = 2")
+
+    async def outcome(version: int) -> str:
+        return error_code(await publish(owner.client, draft, version))
+
+    assert error_code(await publish(other.client, draft, version=1)) == "not_found"
+    assert await outcome(version=1) == "version_conflict"
+    assert await outcome(version=2) == "sale_period_ended"
+    await sql.execute("UPDATE events SET sale_ends_at = now() + interval '1 hour'")
+    assert await outcome(version=2) == "event_has_no_seats"
+
+
 async def test_event_can_be_published_before_the_sale_starts(api):
     owner = await sign_in(api)
     request = event_request()
@@ -311,6 +335,15 @@ async def test_inconsistent_data_is_rejected_by_the_database(api, sql, statement
     await create_draft(api, await sign_in(api), seats=1)
     with pytest.raises(asyncpg.CheckViolationError):
         await sql.execute(statement)
+
+
+async def test_zone_codes_are_unique_within_an_event(api, sql):
+    owner = await sign_in(api)
+    # 不同活動可以使用相同的代碼
+    await create_draft(api, owner)
+    await create_draft(api, owner)
+    with pytest.raises(asyncpg.UniqueViolationError):
+        await sql.execute("UPDATE event_zones SET zone_code = 'A'")
 
 
 async def test_seat_must_belong_to_the_event_of_its_zone(api, sql):

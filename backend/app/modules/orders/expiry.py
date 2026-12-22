@@ -13,6 +13,15 @@ BATCH_SIZE = 100
 CONCURRENCY = 5
 
 
+# 單獨執行時 now() 就是目前時間。不可使用 clock_timestamp()：它的值在查詢途中會改變，
+# PostgreSQL 因此無法用它搜尋索引，每次輪詢都要讀過所有尚未到期的訂單
+LIST_OVERDUE = """
+    SELECT id, event_id, request_id FROM orders
+    WHERE status IN ('pending_payment', 'payment_processing') AND hold_expires_at <= now()
+    ORDER BY hold_expires_at LIMIT :limit
+"""
+
+
 async def release_expired_orders(runtime: Runtime) -> bool:
     """處理一批已過期限的訂單，回傳是否可能還有下一批。
 
@@ -20,15 +29,7 @@ async def release_expired_orders(runtime: Runtime) -> bool:
     可以同時執行，中途被終止時也只會撤銷進行中的訂單。
     """
     async with runtime.db.autocommit() as connection:
-        result = await connection.execute(
-            text("""
-                SELECT id, event_id, request_id FROM orders
-                WHERE status IN ('pending_payment', 'payment_processing')
-                  AND hold_expires_at <= clock_timestamp()
-                ORDER BY hold_expires_at LIMIT :limit
-            """),
-            {"limit": BATCH_SIZE},
-        )
+        result = await connection.execute(text(LIST_OVERDUE), {"limit": BATCH_SIZE})
         overdue = result.all()
     if not overdue:
         return False

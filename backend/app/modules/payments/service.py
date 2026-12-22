@@ -107,6 +107,14 @@ async def apply_payment_result(runtime: Runtime, payment_id: int, result: Paymen
             text("SELECT status FROM payments WHERE id = :id FOR UPDATE"), {"id": payment_id}
         )
         if status != "processing":
+            if (result == "failed") != (status == "failed"):
+                # 同一筆付款不應有兩種結果（B22）。可能已向使用者收款，須由人工確認
+                runtime.logs.error(
+                    "payment_result_conflict",
+                    payment_id=payment_id,
+                    payment_status=status,
+                    received=result,
+                )
             return
         await checkpoint(Checkpoint.PAYMENT_RESULT_LOCKED)
         outcome = _decide(order, result)

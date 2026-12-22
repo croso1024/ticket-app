@@ -85,6 +85,7 @@
 **新增背景工作時**
 
 - 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記。領取一批後以 `process_each` 處理：每筆的日誌帶有各自的請求編號，一筆失敗不影響其他筆。
+- 每次請求或輪詢都執行的查詢，加入 `backend/tests/integration/test_query_plans.py`。統計資料過舊時 PostgreSQL 可能選錯索引，索引存在不代表會使用。
 - 輪詢的查詢不可使用 `clock_timestamp()` 篩選：PostgreSQL 無法用它搜尋索引，每次都要讀過所有資料。單獨執行的查詢使用 `now()`。
 - 測試以 `backend/tests/support/worker.py` 的 `run_task` 執行一次指定的工作。
 
@@ -101,6 +102,7 @@
 | 建立匯入 job 與寫入座位 | 先呼叫 `lock_event` 再檢查狀態，與發布互斥 |
 | 上傳大小 | Gateway 目前對所有路徑限制為 1MB。匯入的路徑須另外放寬到 20MB 以上，由 API 回覆 `file_too_large` 的 `details` |
 | 未登入的上傳 | Gateway 預設會先收完整個內容才轉送，API 的授權檢查因此太晚執行。匯入的路徑須設定 `proxy_request_buffering off`，未登入的人才無法讓系統接收 20MB 的檔案 |
+| 上傳途中斷線 | 設定 `proxy_request_buffering off` 之後，讀取內容時可能得到 `ClientDisconnect`。目前會記為未預期的錯誤並計入錯誤率（M2），須另外處理 |
 
 **其他**
 

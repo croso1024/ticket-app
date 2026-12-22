@@ -60,7 +60,9 @@ async def process_each[Item: ClaimedItem](
     errors = [
         (item, error)
         for item, error in zip(items, results, strict=True)
-        if isinstance(error, Exception)
+        # 包含 CancelledError：某一筆等待的 task 被取消時，該筆沒有處理完，不可視為成功。
+        # 整批被取消時 gather 會直接丟出，不會執行到這裡
+        if isinstance(error, BaseException)
     ]
     for _, error in errors:
         if is_database_unavailable(error):
@@ -124,7 +126,7 @@ def _delay(task: WorkerTask, failures: int) -> float:
     return max(task.interval_seconds, min(delay, MAX_FAILURE_DELAY_SECONDS))
 
 
-def _log_failure(runtime: Runtime, task_name: str, error: Exception) -> None:
+def _log_failure(runtime: Runtime, task_name: str, error: BaseException) -> None:
     if is_database_unavailable(error):
         runtime.logs.error(
             "database_unavailable", task=task_name, error_type=describe_unavailable(error)

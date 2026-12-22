@@ -226,6 +226,25 @@ async def test_repeated_results_change_nothing(gateway, buyer, event, sql, overd
     assert await snapshot(sql) == before
 
 
+@pytest.mark.parametrize(("first", "second"), [("failed", "succeeded"), ("succeeded", "failed")])
+async def test_contradicting_result_is_reported(api, gateway, buyer, event, sql, first, second):
+    """同一筆付款不應有兩種結果。維持先收到的結果，但可能已向使用者收款，因此必須留下紀錄。"""
+    order = await start_payment(buyer, await place_order(buyer, event))
+    for result in (first, first, second):
+        assert (await send_callback(buyer.client, order, result)).status_code == 200
+    assert (await current(buyer, order))["payment"]["status"] == first
+    await api.runtime.logs.flush()
+    rows = await sql.fetch(
+        "SELECT level, payload FROM service_logs WHERE event = 'payment_result_conflict'"
+    )
+    assert [(row["level"], json.loads(row["payload"])) for row in rows] == [
+        (
+            "error",
+            {"payment_id": order["payment"]["id"], "payment_status": first, "received": second},
+        )
+    ]
+
+
 async def test_payment_of_a_disabled_user_still_counts(api, gateway, buyer, event, sql):
     """A7：付款結果不依賴使用者的憑證。"""
     order = await start_payment(buyer, await place_order(buyer, event))

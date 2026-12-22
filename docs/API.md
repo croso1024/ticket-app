@@ -156,7 +156,7 @@
 - 兩支訂單列表都由新到舊排序，可用 `event_id` 與 `status` 篩選，`status` 可重複指定。`GET /admin/orders` 另有 `user_id`。
 - Admin 為他人的訂單付款時回覆 `forbidden`，不是 `not_found`，因為 Admin 本來就能看到該訂單。
 - 付款不需要請求內容，回傳更新後的訂單。金流服務無法連線時仍回覆 202，結果由主動查詢補上（B21）。
-- 付款在同一個請求內呼叫金流服務，最多等待 5 秒（可調）。訂單於呼叫結束後才讀取，否則 `server_time` 會是等待之前的時間，造成倒數錯誤（B24）。
+- 付款在同一個請求內呼叫金流服務，整個呼叫最多等待 5 秒（可調）。訂單於呼叫結束後才讀取，否則 `server_time` 會是等待之前的時間，造成倒數錯誤（B24）。
 - 對已過期限的訂單付款或取消時回覆 `order_expired`（B31）。
 
 ### 報表
@@ -497,7 +497,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 
 | 狀態碼 | `code` | 使用時機 |
 |---|---|---|
-| 400 | `bad_request` | 無法解析的 HTTP 請求，由 Gateway 或框架產生，例如網址格式錯誤或標頭過大。內容為 JSON 但格式錯誤時仍為 `validation_failed` |
+| 400 | `bad_request` | 無法解析的 HTTP 請求，由 Gateway 或框架產生，例如網址格式錯誤或標頭過大，以及內容不是合法的 UTF-8 或巢狀過深。一般的 JSON 格式錯誤仍為 `validation_failed` |
 | 401 | `invalid_signature` | 金流回呼的簽章缺少或錯誤。不使用 `unauthenticated`，避免與登入憑證混淆 |
 | 405 | `method_not_allowed` | 路徑存在但不支援此方法。框架預設的錯誤也必須使用共同的格式 |
 | 409 | `event_already_published` | 發布後修改區域或售票時間，或匯入座位（E1、E8） |

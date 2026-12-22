@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import Counter
+from datetime import datetime
 
 import asyncpg
 import pytest
@@ -118,6 +119,21 @@ async def test_limit_waits_for_an_uncommitted_order(api, sql):
         gate.release()
         assert outcome(await first) == "201"
     assert outcome(await second) == "purchase_limit_exceeded"
+
+
+async def test_hold_starts_after_waiting(api, sql):
+    """等待同一人的另一筆訂單時，排隊的時間不計入鎖位期限。"""
+    buyer = await sign_in(api)
+    event = await create_published(api, buyer)
+    with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
+        first = asyncio.create_task(request_order(buyer, event))
+        await gate.reached()
+        second = asyncio.create_task(request_order(buyer, event))
+        await wait_until_blocked(sql)
+        released_at = await sql.fetchval("SELECT clock_timestamp()")
+        gate.release()
+        assert outcome(await first) == "201"
+    assert datetime.fromisoformat((await second).json()["created_at"]) > released_at
 
 
 async def test_same_key_sent_at_the_same_time(replicas, sql):

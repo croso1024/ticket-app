@@ -376,14 +376,40 @@
 |---|---|---|
 | 平台 → 金流 | `POST /payments` | `payment_id`、`amount`、`request_id`，立即回覆 202 |
 | 金流 → 平台 | `POST /api/v1/payments/callback` | `payment_id`、`status`（`succeeded` 或 `failed`）、`amount`、`request_id` |
-| 平台 → 金流 | `GET /payments/{payment_id}` | 查詢結果（B21） |
-| 平台 → 金流 | `POST /payments/{payment_id}/refund` | 退款，可重複呼叫 |
+| 平台 → 金流 | `GET /payments/{payment_id}` | 查詢結果（B21），回覆 200 與 `payment_id`、`status`（`succeeded` 或 `failed`） |
+| 平台 → 金流 | `POST /payments/{payment_id}/refund` | 退款，可重複呼叫，回覆 200 與 `payment_id`、`status`（`refunded`）；模擬失敗時回覆 503 |
 
 - 回呼經由公開的 Gateway 進入，必須帶有對原始內容計算的 HMAC-SHA256 簽章，並核對金額。金流服務只開放於 Docker 內部網路。
 - 重複的回呼一律回覆 200，不重複處理。因此簽章不含時間戳，重送舊的回呼沒有額外影響。
 - 金流服務不重送回呼，遺失時由主動查詢補上（B21），不需記錄送達狀態。
 - 回呼經過 Nginx 會得到新的 `request_id`，因此內容帶回付款請求的 `request_id`，記錄為該筆日誌的 `parent_request_id`（M13）。
 - 查詢與退款以 `X-Request-ID` 標頭帶上 `payments` 記錄的 `request_id`，金流服務寫入日誌時使用同一個編號。
+- 查詢一律回傳最終結果，沒有「處理中」，也不含金額：服務不保存紀錄（B22），無法得知付款何時開始。因此金額只在回呼時核對。
+- 退款同步完成，不檢查付款是否存在或成功。
+- 平台只依狀態碼判斷金流服務的錯誤，因此金流服務不需採用共同的錯誤格式。
+- 服務位址為 `http://payment-service:8000`，健康檢查為 `GET /health`，回覆 200。
+
+付款結果的計算方式：將 `payment_id` 的十進位字串（UTF-8）以 SHA-256 雜湊，取前 8 bytes 作為 big-endian 無號整數，除以 100 的餘數小於失敗率時為 `failed`，否則為 `succeeded`。重新付款會得到新的編號，因此可能成功。測試向量（失敗率 10）：
+
+| `payment_id` | 餘數 | 結果 |
+|---|---|---|
+| 16 | 2 | `failed` |
+| 143 | 9 | `failed` |
+| 287 | 10 | `succeeded` |
+| 9001 | 74 | `succeeded` |
+
+異常只能以環境變數設定，請求內容無法觸發。比率為 0～100 的整數，單位為 %：
+
+| 環境變數 | 預設值 | 說明 |
+|---|---|---|
+| `PAYMENT_FAILURE_RATE` | 10 | 付款失敗率。有付款尚未完成時不可調整，否則回呼與查詢的結果可能不同 |
+| `PAYMENT_CALLBACK_DELAY_MIN_MS`、`PAYMENT_CALLBACK_DELAY_MAX_MS` | 500、2000 | 回呼延遲的範圍，單位為毫秒 |
+| `PAYMENT_DUPLICATE_RATE` | 5 | 以相同內容再送一次回呼的比率 |
+| `PAYMENT_CALLBACK_LOSS_RATE` | 0 | 不送出回呼的比率，用於展示主動查詢（B21）。預設為 0，因為遺失時使用者要等 10 秒以上才知道結果 |
+| `PAYMENT_REFUND_FAILURE_RATE` | 0 | 退款回覆 503 的比率 |
+
+- 除了付款結果，其餘異常每次隨機決定。退款若依付款編號計算，同一筆會永遠失敗。
+- 其他環境變數：`PAYMENT_CALLBACK_URL`（經由 Gateway 的回呼網址）、`PAYMENT_CALLBACK_SECRET`（簽章金鑰）、`PAYMENT_LOG_DATABASE_URL`（只能新增日誌的資料庫帳號，未設定時只輸出到標準輸出）。
 
 ### 故障與時鐘的測試方式
 

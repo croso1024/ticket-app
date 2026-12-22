@@ -17,11 +17,18 @@ class RequestContext:
     error_code: str | None = None
 
 
+_FAILED_CONTEXT = "__request_context__"
+
 _current: ContextVar[RequestContext | None] = ContextVar("request_context", default=None)
 
 
 def current_context() -> RequestContext | None:
     return _current.get()
+
+
+def get_failed_context(error: Exception) -> RequestContext | None:
+    """例外發生時的 context。離開 `bind_context` 的區塊後才記錄例外時，仍能得知屬於哪一筆工作。"""
+    return getattr(error, _FAILED_CONTEXT, None)
 
 
 @contextmanager
@@ -34,5 +41,10 @@ def bind_context(context: RequestContext) -> Iterator[RequestContext]:
     token = _current.set(context)
     try:
         yield context
+    except Exception as error:
+        # 只保留最內層的 context，也就是例外發生時正在處理的工作
+        if get_failed_context(error) is None:
+            setattr(error, _FAILED_CONTEXT, context)
+        raise
     finally:
         _current.reset(token)

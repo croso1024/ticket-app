@@ -86,6 +86,21 @@ async def test_request_id_does_not_leak_into_the_next_round():
     assert [event["request_id"] for event in harness.events] == ["req-1", "req-1"]
 
 
+async def test_failure_is_logged_with_the_request_id_of_the_job():
+    """例外離開 bind_context 後才由執行框架記錄，仍須查得到是哪一筆工作（M13）。"""
+    harness = Harness()
+
+    async def run_once(_) -> bool:
+        harness.stop.set()
+        with bind_context(RequestContext(request_id="req-1", parent_request_id="req-0")):
+            raise RuntimeError("boom")
+
+    await harness.run(WorkerTask("job", 60, run_once))
+    [failure] = harness.events
+    assert (failure["event"], failure["request_id"]) == ("worker_task_failed", "req-1")
+    assert failure["parent_request_id"] == "req-0"
+
+
 async def test_stuck_task_is_interrupted_when_stopping(monkeypatch):
     monkeypatch.setattr(runner, "STOP_TIMEOUT_SECONDS", 0.05)
     harness = Harness()

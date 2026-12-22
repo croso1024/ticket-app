@@ -1,11 +1,11 @@
 """輪詢背景工作。每種工作各自獨立執行，一種工作失敗或變慢時不影響其他工作。"""
 
 import asyncio
-import traceback
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from app.core.context import RequestContext, bind_context
+from app.core.context import RequestContext, bind_context, get_failed_context
+from app.core.logs import format_exception
 from app.runtime import Runtime
 
 STOP_TIMEOUT_SECONDS = 8.0
@@ -36,17 +36,18 @@ async def run_tasks(runtime: Runtime, tasks: Sequence[WorkerTask], stop: asyncio
 async def _poll(runtime: Runtime, task: WorkerTask, stop: asyncio.Event) -> None:
     while not stop.is_set():
         # 每一輪使用新的 context，避免沿用上一筆工作的 request_id
-        with bind_context(RequestContext()):
+        with bind_context(RequestContext()) as context:
             try:
                 has_more = await task.run_once(runtime)
             except Exception as error:
                 has_more = False
-                runtime.logs.error(
-                    "worker_task_failed",
-                    task=task.name,
-                    error_type=type(error).__name__,
-                    traceback="".join(traceback.format_exception(error)),
-                )
+                with bind_context(get_failed_context(error) or context):
+                    runtime.logs.error(
+                        "worker_task_failed",
+                        task=task.name,
+                        error_type=type(error).__name__,
+                        traceback=format_exception(error),
+                    )
         if has_more:
             # 讓出執行權，避免一種工作持續有積壓時，其他工作無法執行
             await asyncio.sleep(0)

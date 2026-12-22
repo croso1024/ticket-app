@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import sys
+import traceback
 import uuid
 from collections import deque
 from collections.abc import Sequence
@@ -17,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, TextIO
 
 import asyncpg
+from sqlalchemy import exc
 
 from app.core.context import current_context
 
@@ -251,18 +253,52 @@ class ServiceLogHandler(logging.Handler):
     def __init__(self, logs: ServiceLogger) -> None:
         super().__init__()
         self._logs = logs
-        self._formatter = logging.Formatter()
 
     def emit(self, record: logging.LogRecord) -> None:
         payload = {"logger": record.name, "message": record.getMessage()}
-        if record.exc_info:
-            payload["traceback"] = self._formatter.formatException(record.exc_info)
+        if record.exc_info and record.exc_info[1] is not None:
+            payload["traceback"] = format_exception(record.exc_info[1])
         if record.levelno >= logging.ERROR:
             self._logs.error("library_log", **payload)
         elif record.levelno >= logging.WARNING:
             self._logs.warning("library_log", **payload)
         else:
             self._logs.info("library_log", **payload)
+
+
+def format_exception(error: BaseException) -> str:
+    """包含完整的 traceback 與造成此錯誤的例外，但省略資料庫錯誤中的資料內容。
+
+    PostgreSQL 違反限制時，DETAIL 會列出整列資料，可能包含密碼雜湊與個人資料。
+    """
+    parts: list[str] = []
+    current: BaseException | None = error
+    while current is not None:
+        location = "".join(traceback.format_tb(current.__traceback__))
+        part = f"{location}{type(current).__name__}: {_describe(current)}"
+        if isinstance(current, BaseExceptionGroup):
+            part = "\n\n".join([part, *map(format_exception, current.exceptions)])
+        parts.append(part)
+        if current.__cause__ is not None or current.__suppress_context__:
+            current = current.__cause__
+        else:
+            current = current.__context__
+    return "\n\n".join(reversed(parts))
+
+
+def _describe(error: BaseException) -> str:
+    omitted = "（可能包含資料內容，已省略）"
+    if isinstance(error, asyncpg.PostgresError):
+        # 不使用 str(error)，其內容包含 DETAIL。沒有 message 代表是 asyncpg 檢查參數時的錯誤，
+        # 內容包含參數的值
+        described = f"[{error.sqlstate}] {error.message or omitted}"
+        return f"{described}（{error.constraint_name}）" if error.constraint_name else described
+    # SQLAlchemy 將原始的錯誤訊息包在自己的例外中
+    if isinstance(error, exc.StatementError) or type(error).__module__.startswith(
+        "sqlalchemy.dialects."
+    ):
+        return omitted
+    return str(error)
 
 
 def _clean(value: Any) -> Any:

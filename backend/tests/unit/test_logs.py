@@ -4,7 +4,7 @@ import json
 import logging
 
 from app.core.context import RequestContext, bind_context
-from app.core.logs import ServiceLogger, ServiceLogHandler
+from app.core.logs import ServiceLogger, ServiceLogHandler, format_exception
 
 
 class RecordingWriter:
@@ -113,6 +113,19 @@ async def test_values_rejected_by_postgres_are_replaced():
         "nested": {"x": ["\ufffd"]},
         "other": [1],
     }
+
+
+def test_exception_format_includes_causes_and_groups():
+    try:
+        try:
+            raise ValueError("原因")
+        except ValueError as cause:
+            raise ExceptionGroup("多個錯誤", [KeyError("甲"), OSError("乙")]) from cause
+    except ExceptionGroup as error:
+        formatted = format_exception(error)
+    positions = [formatted.index(text) for text in ("ValueError: 原因", "多個錯誤", "甲", "乙")]
+    assert positions == sorted(positions)
+    assert "test_logs.py" in formatted
 
 
 def test_library_logs_use_the_same_format():

@@ -2,7 +2,6 @@
 
 import re
 import time
-import traceback
 import uuid
 from collections.abc import Callable
 
@@ -13,7 +12,7 @@ from app.api.responses import error_response
 from app.core.context import RequestContext, bind_context
 from app.core.database import is_database_unavailable
 from app.core.errors import ErrorCode
-from app.core.logs import ServiceLogger
+from app.core.logs import ServiceLogger, format_exception
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
@@ -86,7 +85,7 @@ class RequestContextMiddleware:
         logs.error(
             "unhandled_exception",
             error_type=type(error).__name__,
-            traceback="".join(traceback.format_exception(error)),
+            traceback=format_exception(error),
         )
         return ErrorCode.INTERNAL_ERROR
 

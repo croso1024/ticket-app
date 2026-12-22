@@ -8,6 +8,8 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse
 
 from app.api.authorization import SESSION_COOKIE, create_router, public, registered_routes
+from app.api.responses import ErrorResponse
+from app.core.errors import ErrorCode
 from app.modules.auth.roles import Role
 
 router = create_router(include_in_schema=False)
@@ -59,6 +61,25 @@ def _build(app: FastAPI) -> dict[str, Any]:
             else:
                 access = "、".join(name for role, name in _ROLE_NAMES.items() if role in roles)
                 operation["security"] = [{"session": []}]
+                _add_error(operation, ErrorCode.UNAUTHENTICATED)
+                if roles != frozenset(Role):
+                    _add_error(operation, ErrorCode.FORBIDDEN)
+            if "422" in operation["responses"]:
+                # 取代 FastAPI 預設的格式
+                _add_error(operation, ErrorCode.VALIDATION_FAILED)
             description = operation.get("description", "")
             operation["description"] = f"**授權**：{access}\n\n{description}".strip()
+    for unused in ("HTTPValidationError", "ValidationError"):
+        schema["components"]["schemas"].pop(unused, None)
     return schema
+
+
+def _add_error(operation: dict[str, Any], code: ErrorCode) -> None:
+    operation["responses"][str(code.status)] = {
+        "description": f"`{code.code}`：{code.message}",
+        "content": {
+            "application/json": {
+                "schema": {"$ref": f"#/components/schemas/{ErrorResponse.__name__}"}
+            }
+        },
+    }

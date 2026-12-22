@@ -1,0 +1,68 @@
+.item {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Ant Design 會改變連結在滑鼠移入時的顏色 */
+.item:hover,
+.item:focus-visible {
+  border-color: #1d5fd1;
+  color: #14171f !important;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.main strong {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.tag {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.blue {
+  background: #dce8fc;
+  color: #154699;
+}
+
+.red {
+  background: #fde7e3;
+  color: #7e1508;
+}
+
+.green {
+  background: #ddf3e4;
+  color: #14562f;
+}
+
+.orange {
+  background: #ffe9c7;
+  color: #5c3700;
+}
+
+.grey {
+  background: #e1e5eb;
+  color: #3c4452;
+}

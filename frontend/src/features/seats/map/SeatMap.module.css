@@ -1,0 +1,48 @@
+.scroller {
+  position: relative;
+  max-height: 760px;
+  overflow: auto;
+}
+
+.canvas {
+  position: sticky;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.selectable {
+  cursor: pointer;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 1;
+  padding: 6px 14px 8px;
+  border-radius: 5px;
+  background: #14171f;
+  color: #d5dae2;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip strong {
+  display: block;
+  color: #fff;
+  font-size: 15px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: #3c4452;
+  font-size: 13px;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

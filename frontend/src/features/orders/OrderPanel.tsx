@@ -1,0 +1,219 @@
+import { Button } from 'antd'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+
+import { hasCode } from '@/api/errors'
+import type { Order, OrderStatus } from '@/api/types'
+import { useUser } from '@/features/auth/session'
+import { ErrorNotice, NoticeBox } from '@/shared/errors/NoticeBox'
+import { formatDuration, formatMoney } from '@/shared/format'
+import { secondsUntil, useServerClock } from '@/shared/time/serverClock'
+import ui from '@/shared/ui.module.css'
+
+import styles from './OrderPanel.module.css'
+import { orderScene, stateOf } from './orderState'
+import { useCancelOrder, useStartPayment } from './queries'
+import { cancelQuestion, sceneView } from './sceneView'
+
+const ICONS = {
+  clock: 'M12 6.5v6l3.6 2.2',
+  cross: 'M8 8l8 8M16 8l-8 8',
+  check: 'M7 12.5l3.4 3.4 6.8-7.4',
+  dots: 'M7 12h.01M12 12h.01M17 12h.01',
+  back: 'M9.5 7L6 10.5 9.5 14M6 10.5h7.5a3.5 3.5 0 010 7H11',
+}
+
+export function OrderPanel({ order, offset }: { order: Order; offset: number }) {
+  const user = useUser()
+  const payment = useStartPayment(order.id)
+  const cancellation = useCancelOrder(order.id)
+  const [isAsking, setIsAsking] = useState(false)
+  const scene = useServerClock(offset, (now) => orderScene(order, now))
+
+  const view = sceneView(scene, order)
+  const isBusy = payment.isPending || cancellation.isPending
+  // 後端只允許本人付款；Admin 可查看並取消他人的訂單
+  const canPay = (scene === 'pending' || scene === 'failed') && order.user.id === user.id
+  const question = cancelQuestion(scene, order, user.role === 'admin')
+  const isOver = order.status === 'expired' || order.status === 'cancelled'
+
+  return (
+    <section className={`${ui.card} ${styles.panel}`}>
+      <div className={styles.title} role="status">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="11" fill={view.color} />
+          <path
+            d={ICONS[view.icon]}
+            fill="none"
+            stroke="#fff"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <h2>{view.title}</h2>
+      </div>
+      {view.isTimed && <HoldTimer order={order} offset={offset} />}
+      {view.amountLabel && (
+        <div>
+          <div className={ui.secondary}>{view.amountLabel}</div>
+          <div className={styles.amount}>{formatMoney(order.total)}</div>
+        </div>
+      )}
+      <p className={styles.body}>{view.body}</p>
+      <ActionError action={payment.error ? payment : cancellation} order={order} />
+      <div className={styles.actions}>
+        {question && isAsking ? (
+          <CancelConfirmation
+            question={question}
+            isPending={cancellation.isPending}
+            onConfirm={() => {
+              payment.reset()
+              cancellation.run(order, { onSettled: () => setIsAsking(false) })
+            }}
+            onDismiss={() => setIsAsking(false)}
+          />
+        ) : (
+          <>
+            {canPay && (
+              <Button
+                type="primary"
+                size="large"
+                className={styles.main}
+                loading={payment.isPending}
+                onClick={() => {
+                  cancellation.reset()
+                  payment.run(order)
+                }}
+              >
+                {scene === 'failed' ? '重新付款' : '付款'} {formatMoney(order.total)}
+              </Button>
+            )}
+            {question && (
+              <Button size="large" disabled={isBusy} onClick={() => setIsAsking(true)}>
+                {order.status === 'paid' ? '取消並退款' : '取消訂單'}
+              </Button>
+            )}
+          </>
+        )}
+        {view.lockedText && (
+          <Button size="large" className={styles.main} disabled>
+            {view.lockedText}
+          </Button>
+        )}
+        {isOver && (
+          <Link to={`/events/${order.event.id}`}>
+            <Button size="large">重新選位</Button>
+          </Link>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** 確認按鈕出現後多久才可按下。 */
+const CONFIRM_DELAY_MS = 600
+
+interface CancelConfirmationProps {
+  question: string
+  isPending: boolean
+  onConfirm: () => void
+  onDismiss: () => void
+}
+
+/**
+ * 取消前的確認。「確定取消」與原本的按鈕位置重疊，連點兩下會略過確認，
+ * 因此短暫延遲後才可按下。
+ */
+function CancelConfirmation({ question, isPending, onConfirm, onDismiss }: CancelConfirmationProps) {
+  const [isReady, setIsReady] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setIsReady(true), CONFIRM_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    <div className={styles.ask}>
+      <strong>{question}</strong>
+      <div>
+        <Button type="primary" danger disabled={!isReady} loading={isPending} onClick={onConfirm}>
+          確定取消
+        </Button>
+        <Button disabled={isPending} onClick={onDismiss}>
+          保留訂單
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function HoldTimer({ order, offset }: { order: Order; offset: number }) {
+  const seconds = useServerClock(offset, (now) => secondsUntil(order.hold_expires_at, now))
+  // 保留時間可調整（B1），因此由訂單計算，不假設為 5 分鐘
+  const total = (Date.parse(order.hold_expires_at) - Date.parse(order.created_at)) / 1000
+  const percent = total > 0 ? Math.min(100, (seconds / total) * 100) : 0
+  return (
+    <div className={`${ui.stack} ${seconds <= 60 ? styles.urgent : ''}`} style={{ gap: 8 }}>
+      <span className={ui.secondary}>座位保留時間</span>
+      <span role="timer" className={`${styles.timer} ${ui.number}`}>
+        {formatDuration(seconds)}
+      </span>
+      <div className={styles.track} aria-hidden="true">
+        <div className={styles.bar} style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  )
+}
+
+interface FailedAction {
+  error: Error | null
+  /** 送出時的狀態。 */
+  variables: string | undefined
+}
+
+const STATUS_NAMES: Record<OrderStatus, string> = {
+  pending_payment: '等待付款',
+  payment_processing: '正在付款',
+  paid: '完成付款',
+  cancelled: '取消',
+  expired: '逾時',
+}
+
+/** 操作失敗後已重新取得訂單，因此以最新的狀態決定要顯示的內容。 */
+function ActionError({ action, order }: { action: FailedAction; order: Order }) {
+  const { error } = action
+  if (error === null) return null
+  if (hasCode(error, 'order_state_conflict')) {
+    if (error.details.status !== order.status) return null
+    const status = STATUS_NAMES[order.status]
+    return (
+      <NoticeBox
+        notice={{
+          tone: 'warning',
+          title: '訂單狀態已改變',
+          body: `這筆訂單已經${status}，無法執行此操作。畫面已更新為最新狀態。`,
+        }}
+      />
+    )
+  }
+  // 訂單已經改變時，由面板說明目前的狀態。例如付款已送達但沒有收到回應，不可再顯示連線失敗
+  if (action.variables !== stateOf(order)) return null
+  if (hasCode(error, 'order_expired', 'payment_in_progress')) {
+    return (
+      <NoticeBox
+        notice={{ tone: 'warning', title: '訂單狀態已改變', body: '正在取得最新的狀態，請稍候。' }}
+      />
+    )
+  }
+  if (hasCode(error, 'cancellation_not_allowed')) {
+    return (
+      <NoticeBox
+        notice={{
+          tone: 'warning',
+          title: '售票已結束，無法自行取消',
+          body: '如需退款，請聯絡管理員代為處理。',
+        }}
+      />
+    )
+  }
+  return <ErrorNotice error={error} />
+}

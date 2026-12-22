@@ -1,0 +1,54 @@
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  align-items: start;
+  gap: 20px;
+}
+
+.details {
+  padding: 22px 24px;
+}
+
+.details h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  font-weight: 500;
+  text-align: left;
+}
+
+.table td {
+  text-align: right;
+}
+
+.table thead th,
+.table tbody th,
+.table tbody td {
+  padding: 12px 0;
+  border-bottom: 1px solid #e6e9ee;
+}
+
+.table thead th:last-child {
+  text-align: right;
+}
+
+.table tfoot th,
+.table tfoot td {
+  padding: 8px 0 0;
+}
+
+.total td {
+  font-size: 20px;
+}
+
+.total th,
+.total td {
+  font-weight: 700;
+}

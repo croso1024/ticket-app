@@ -1,0 +1,42 @@
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 6px;
+}
+
+.error {
+  background: #fde7e3;
+  color: #7e1508;
+}
+
+.warning {
+  background: #ffe9c7;
+  color: #5c3700;
+}
+
+.info {
+  background: #e8ebf0;
+  color: #2b313c;
+}
+
+.box a,
+.box a:hover,
+.box button {
+  align-self: flex-start;
+  padding: 6px 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.requestId {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

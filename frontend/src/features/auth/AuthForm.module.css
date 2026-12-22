@@ -1,0 +1,27 @@
+.page {
+  display: grid;
+  place-items: start center;
+  min-height: 100vh;
+  padding: 96px 24px 40px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 400px;
+  padding: 28px;
+  border: 1px solid #dde1e8;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.card h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.brand {
+  color: #555d6b;
+}

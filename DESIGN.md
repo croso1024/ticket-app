@@ -509,26 +509,154 @@
 
 ### Q1　座位不超賣
 
-1. 請求流程與保護範圍：待補
-2. 最可能重複售出的故障順序：待補
-3. 併發測試，以及拿掉保護後的失敗輸出：待補
+1. **請求流程與保護範圍**
+
+   `POST /api/v1/orders` 指定座位時，除了驗證登入，以下全部在同一個 transaction 內（`backend/app/modules/orders/service.py:32`）：
+
+   | 步驟 | 位置 | 說明 |
+   |---|---|---|
+   | 驗證登入與角色 | `backend/app/api/authorization.py:93` | 在讀取請求內容之前 |
+   | 取得 idempotency key 的鎖，查詢既有結果 | `backend/app/modules/orders/service.py:33` | 見 Q3 第 1 題 |
+   | 檢查售票期間，確認座位屬於活動 | `backend/app/modules/orders/service.py:39` | 只讀取，不鎖定座位 |
+   | 清理自己的逾時訂單 | `backend/app/modules/orders/service.py:41` | |
+   | 限購 | `backend/app/modules/orders/service.py:44` | 見 Q3 第 2 題 |
+   | **開始取得保護** | `backend/app/modules/orders/service.py:47`，SQL 在 `backend/app/modules/orders/seats.py:77` | `FOR UPDATE SKIP LOCKED` 鎖定座位，並確認仍為 `available` |
+   | 建立訂單，座位改為 `held` | `backend/app/modules/orders/service.py:56`、`backend/app/modules/orders/seats.py:116` | 再次確認狀態，張數不符時撤銷全部 |
+   | 保存冪等的結果 | `backend/app/modules/orders/service.py:59` | transaction 內的最後一步 |
+   | **釋放保護** | 離開 `backend/app/modules/orders/service.py:32` 的區塊，由 `backend/app/core/database.py:51` 提交 | 提交的同時放開所有的鎖 |
+
+   - **保護機制**：PostgreSQL 的資料列鎖。取得鎖到提交之間，沒有其他 transaction 能鎖定或修改這些座位；被別人鎖定的座位視為無法購買，不等待。
+   - **保證的內容**：一個座位同時只屬於一筆有效的訂單。提交之後，保護由座位的 `held` 狀態與 `order_id` 接手，之後的付款、取消與逾時都先鎖定訂單，且只能變更仍屬於該訂單的座位（`backend/app/modules/orders/seats.py:138`）。
+   - **第二層**：變更的張數與預期不同時丟出例外，撤銷整個 transaction（`backend/app/modules/orders/seats.py:164`）。
+
+2. **最可能重複售出的故障順序**：鎖位逾時、座位賣給別人之後，才收到前一位使用者付款成功的回呼。
+
+   | 時間 | 事件 |
+   |---|---|
+   | 0:00 | 甲鎖定座位 1 並付款。金流服務延遲，或回呼在途中遺失 |
+   | 5:00 | 鎖位到期。worker 將甲的訂單轉為 `expired`，座位 1 恢復 `available` |
+   | 5:01 | 乙買下座位 1 並付款，座位為 `sold` |
+   | 5:02 | 甲的付款成功回呼送達。若此時直接把甲的訂單改為 `paid`、座位改為 `sold`，同一個座位就賣給了兩個人 |
+
+   實作擋得住：
+   - 處理結果前先鎖定訂單，並以取得鎖之後的資料庫時間判斷（`backend/app/modules/payments/service.py:104`、`backend/app/modules/payments/service.py:138`）。訂單已不是 `payment_processing` 或已過期限時，付款一律轉為 `refund_pending`，不變更座位。
+   - 即使判斷錯誤，標示為已售出時也要求座位仍屬於該訂單（`backend/app/modules/orders/seats.py:124`），否則整個 transaction 撤銷。
+   - 測試：`backend/tests/integration/test_payments.py:194`。逾時與回呼同時發生的情況見 `backend/tests/concurrency/test_payments.py:113` 與 `backend/tests/concurrency/test_order_deadlines.py:70`。
+
+3. **併發測試，以及拿掉保護後的失敗輸出**
+
+   `backend/tests/concurrency/test_orders.py:37`：20 位使用者分散到兩個 API 副本，同時搶同一個座位，必須剛好一人成功，其餘得到 `seats_unavailable`。送出前先建立所有資料庫連線（`warm_up`），否則實際上會依序執行。
+
+   將保護改為「先讀後寫」：移除 `FOR UPDATE SKIP LOCKED`，以及寫入時的狀態與張數檢查。20 人全部成功，同一個座位屬於 20 筆訂單：
+
+   ```text
+   tests/conftest.py:58: in consistent_data
+   E   AssertionError: 同一個座位屬於多筆有效的訂單
+   E   assert [{'seat_id': 1, 'order_ids': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}] == []
+   ```
+
+   筆數會隨執行的時間先後改變。只移除鎖而保留第二層檢查時，資料仍然正確，但落敗的人得到 500，測試同樣失敗。
+
+   其他保護也逐一拿掉後重跑測試，每次結束時都檢查資料是否一致（`backend/app/tools/consistency.py`）：
+
+   | 拿掉的保護 | 實際後果 |
+   |---|---|
+   | 限購改為先讀後寫 | 一人買到 20 張，額度只記錄 2 張（輸出見 Q3 第 2 題） |
+   | idempotency key 的鎖 | 只有一筆訂單，其餘得到 500，由唯一限制擋下 |
+   | key 的鎖與唯一限制 | 一個 key 建立 4 筆訂單 |
+   | 鎖定訂單 | 取消與付款都成功；同一座位屬於多筆訂單；訂單逾時但沒有退款 |
+   | 逾時釋放前重新確認狀態 | 已付款的訂單被當成逾時，座位被釋放且沒有退款 |
+   | 付款已有結果時不再處理 | 重複的回呼讓已付款的訂單被退款 |
+   | 付款結果的期限檢查 | 逾時後的付款仍讓訂單成立 |
+   | 開始付款前的狀態檢查 | 已取消的訂單可付款，座位已售給別人 |
+   | 回呼的簽章驗證 | 任何人都能讓訂單變成已付款 |
+
+   第一次執行時有 4 項拿掉後測試仍全部通過，已補上能抓到它們的測試（`AI_USAGE.md` 第 21 項）。
 
 ### Q2　部分失敗後的狀態收斂
 
-1. 不一致的時間窗：待補
-2. 強制終止後的收斂過程與時間：待補
-3. 逾時判斷使用的時鐘與測試方式：部分完成，鎖位期限於第 4 項補上。
-   - **只使用資料庫時鐘**：憑證到期在 SQL 內以 `now()` 判斷（`backend/app/modules/auth/service.py:105`）。售票狀態與發布以 `clock_timestamp()` 判斷，且在取得鎖之後才讀取（`backend/app/modules/events/service.py:13`、`:66`）。
-   - **時鐘偏移**：將應用程式的時鐘往前、往後各偏移一小時，重跑同一組測試，結果不變（`backend/tests/integration/test_events.py:249`、`:301`，`test_accounts.py:249`）。
-   - **等待鎖的時間**：售票在排隊期間結束時，發布必須被拒絕（`backend/tests/concurrency/test_events.py:76`）。
-   - **確認測試有效**：改用應用程式的時鐘後，時鐘偏移的測試失敗；改用 `now()`（transaction 開始的時間）後，等待鎖的測試失敗。
-4. 兩個 worker 同時執行同一筆工作：待補
+1. **不一致的時間窗**
+
+   | # | 時間窗 | 收斂方式 |
+   |---|---|---|
+   | 1 | 訂單已提交，使用者沒有收到回應 | 以相同的 key 重送，得到同一筆訂單 |
+   | 2 | **付款已提交，尚未呼叫金流服務** | worker 主動查詢結果（B21） |
+   | 3 | 金流服務已有結果，回呼遺失或處理到一半 | 同上 |
+   | 4 | 鎖位已到期，座位尚未釋放 | worker 每秒檢查。期間查詢已顯示為逾時，也不占用額度（B25） |
+   | 5 | 訂單已取消或逾時，尚未退款 | worker 執行，失敗時拉長間隔持續重試（B20） |
+   | 6 | 金流服務已退款，平台尚未記錄 | 再次呼叫退款，可重複呼叫 |
+   | 7 | 座位已變更，畫面尚未更新 | 事件與座位在同一個 transaction 寫入，因此不會遺失。編號與推送於 `docs/PLAN.md` 第 7 項實作 |
+
+   **最危險的是第 2、3 項**：使用者可能已被扣款，平台卻不知道。其他時間窗最壞只是延後，這兩項若沒有主動查詢，使用者會付了錢卻沒有票，也不會退款。
+
+2. **強制終止後的收斂過程與時間**：不需人工介入。
+
+   以第 2 項為例，程序在付款提交後、呼叫金流服務之前被 `kill -9`（檢查點 `payments.create.committed`）：
+   1. 訂單為 `payment_processing`，付款為 `processing`，並已記錄下次查詢的時間（建立後 10 秒）。
+   2. 到了該時間，任一 worker 領取這筆付款並查詢結果（`backend/app/modules/payments/jobs.py:50`）。
+   3. 結果交給與回呼相同的 `apply_payment_result`：期限內成立；已過期限則訂單逾時並退款。
+
+   | 終止的位置 | 收斂所需的時間（預設設定） |
+   |---|---|
+   | 付款提交後、呼叫金流服務之前 | 10.1～10.9 秒（5 次），即查詢間隔 10 秒加上最多 1 秒的輪詢 |
+   | 逾時釋放到一半，另一個 worker 已在執行 | 0.1～1.0 秒（8 次） |
+   | 逾時釋放到一半，唯一的 worker 重新啟動 | 約 0.5 秒（5 次），不含 Docker 重啟容器的時間 |
+
+   > Mac（arm64，OrbStack），由偵測到程序結束開始計時，直到資料庫的狀態改變。
+
+   - 7 個位置的 `kill -9` 測試：`backend/tests/concurrency/test_order_recovery.py`。每個都以真正的子程序執行，並確認終止當下的狀態符合該位置。
+   - **限制**：第 2 項中金流服務從未收到請求，查詢仍會得到計算出的結果，因此訂單可能在沒有扣款的情況下成立。這是模擬金流不保存紀錄的代價（B22）；真實的金流服務會回覆查無此付款。
+
+3. **逾時判斷使用的時鐘與測試方式**
+   - **只使用資料庫時鐘**：所有 API 副本與 worker 共用同一個時間，不受各自的時鐘影響。鎖位期限在取得訂單的鎖之後，以另一個敘述的 `clock_timestamp()` 判斷（`backend/app/modules/orders/state.py:105`）；使用 transaction 開始的時間會漏算等待鎖的時間。憑證到期（`backend/app/modules/auth/service.py:105`）、售票期間與發布（`backend/app/modules/events/service.py:16`、`backend/app/modules/events/service.py:78`）也相同。
+   - **不等待真實時間**：以 SQL 將期限改到過去，再執行操作或背景工作（`backend/tests/support/orders.py:64`）。
+   - **時鐘偏移**：將應用程式的時鐘往前、往後各偏移一小時，重跑同一組測試，結果不變。涵蓋逾時釋放（`backend/tests/integration/test_order_expiry.py:26`）、付款結果（`backend/tests/integration/test_payments.py:175`）、付款、取消、查詢、主動查詢，以及售票期間、發布與憑證。
+   - **等待鎖的時間**：期限在排隊期間到達時，必須視為逾時（`backend/tests/concurrency/test_order_deadlines.py:31`，售票期間見 `backend/tests/concurrency/test_events.py:76`）。期間訂單必須鎖住而無法以 SQL 修改，因此這是少數等待真實時間（0.5 秒）的測試。
+   - **確認測試有效**：改用應用程式的時鐘後，時鐘偏移的測試失敗；改用 `now()`，或將鎖定與讀取時間合為同一個敘述後，等待鎖的測試失敗。
+
+4. **兩個 worker 同時執行同一筆逾時工作**：結果仍正確。
+   - **讓它正確的是** `backend/app/modules/orders/expiry.py:46`：鎖定訂單之後，重新確認它仍占用座位且已過期限。列出逾時訂單時沒有上鎖，兩個 worker 可能都列出同一筆，因此不可只依清單處理。
+   - 第一個 worker 尚未提交時，第二個以 `SKIP LOCKED` 跳過（`backend/app/modules/orders/expiry.py:44`）；已提交時，第二個發現訂單已是 `expired`，不做任何事。
+   - 測試：`backend/tests/concurrency/test_order_expiry.py:44`、`backend/tests/concurrency/test_order_expiry.py:59`、`backend/tests/concurrency/test_order_expiry.py:80`。
+   - 付款查詢與退款也只由一個 worker 領取（`backend/tests/concurrency/test_payment_jobs.py:100`）。
 
 ### Q3　重試、冪等與限購
 
-1. 相同 key 重送的三種情況：待補
-2. 不同 key 同時送出時的限購檢查：待補
-3. 配位的位置與併發測試：待補
+1. **相同 key 重送的三種情況**
+
+   | 第一次請求 | 回應 | 理由 |
+   |---|---|---|
+   | 已經成功 | 201 與當時的訂單，帶有 `Idempotency-Replayed: true`，`server_time` 為目前時間 | 使用者可能沒有收到第一次的回應，因此回傳相同的結果，不重複下單 |
+   | 仍在處理中 | 立即回覆 409 `idempotency_in_progress` | 尖峰時不占用連線等待（B16）。以 `pg_try_advisory_xact_lock` 判斷，程序被終止時鎖自動釋放，不會永遠停在處理中（B19） |
+   | 內容不同 | 422 `idempotency_key_reused` | 避免把另一筆訂單的結果當成這次的結果（B18）。第一筆仍在處理時還無法比對，回覆處理中 |
+
+   - 第一次因業務原因失敗時，重送得到相同的失敗；系統錯誤不保存，可用原 key 重試（B17）。
+   - **位置**：取得鎖 `backend/app/modules/orders/idempotency.py:33`，查詢與比對 `backend/app/modules/orders/idempotency.py:46`。兩者必須依此順序，且為兩個敘述，否則可能看不到剛提交的結果。`(user_id, key)` 的主鍵為最後一層保護。
+   - **測試**：已成功 `backend/tests/integration/test_orders.py:344`、處理中 `backend/tests/concurrency/test_orders.py:187`、內容不同 `backend/tests/integration/test_orders.py:370`、同時重送 20 次 `backend/tests/concurrency/test_orders.py:140`、提交後被 `kill -9` 再重送 `backend/tests/concurrency/test_order_recovery.py:140`。
+
+2. **不同 key 同時送出時的限購檢查**：檢查與寫入是同一個 SQL 敘述（`backend/app/modules/orders/quotas.py:20`）。
+
+   `INSERT … ON CONFLICT DO UPDATE … WHERE 已占用張數 + 本次張數 <= 4` 會先鎖定該使用者在此活動的資料列，再以最新的張數判斷。後到的請求在此等待前一筆提交，因此不會讀到舊的張數。座位不足而失敗時，額度隨 savepoint 一起撤銷。
+
+   若改為先讀出張數、在應用程式判斷、再寫入，兩個請求會讀到相同的張數，都認為沒有超過。以 10 個不同的 key 同時各買 2 張（`backend/tests/concurrency/test_orders.py:93`），實際結果為一人買到 20 張：
+
+   ```text
+   E   AssertionError: assert Counter({'201': 10}) == {'201': 2, 'purchase_limit_exceeded': 8}
+
+   E   AssertionError: 已占用張數與有效訂單的張數不同
+   E   assert [{'user_id': 2, 'event_id': 1, 'seat_count': 2, 'seats': 20}] == []
+   ```
+
+3. **配位的位置與併發測試**：座位在資料庫內挑選並同時鎖定（`backend/app/modules/orders/seats.py:82`），不讀出後再由應用程式挑選。
+
+   暴露問題的情境是**多人同時在同一區配位，且座位足夠**。讀出後才在記憶體中挑選時，每個人都讀到相同的清單，也都選到最前面的座位：有鎖時會因衝突而失敗，明明還有座位卻買不到；沒有鎖時則重複售出。`SKIP LOCKED` 讓每個請求跳過別人已選的座位，直接取得下一個。
+
+   測試 `backend/tests/concurrency/test_orders.py:69`：40 個座位、20 人同時各買 2 張，必須全部成功且座位不重複。改為在記憶體中挑選後，20 人都得到座位 1 與 2：
+
+   ```text
+   E   AssertionError: 同一個座位屬於多筆有效的訂單
+   E   assert [{'seat_id': 1, 'order_ids': [1, 2, 3, … 20]}, {'seat_id': 2, 'order_ids': [1, 2, 3, … 20]}] == []
+   ```
 
 ### Q4　即時推送
 

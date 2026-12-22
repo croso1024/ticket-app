@@ -1,8 +1,7 @@
 """資料庫連線池與 transaction。"""
 
-import socket
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 import asyncpg
 from sqlalchemy import event, exc, text
@@ -10,6 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 # 連線類的 SQLSTATE：連線中斷、連線數已滿、資料庫正在關閉或啟動
 _UNAVAILABLE_SQLSTATES = ("08", "53300", "57P01", "57P02", "57P03")
+
+
+class DatabaseUnavailableError(Exception):
+    """無法取得資料庫連線：無法連上、逾時，或連線池已滿。原因見 `__cause__`。"""
 
 
 class Database:
@@ -43,13 +46,17 @@ class Database:
 
         隔離層級為 READ COMMITTED。回應必須在離開區塊之後才送出，否則可能回報尚未提交的結果。
         """
-        async with self._engine.begin() as connection:
+        async with AsyncExitStack() as stack:
+            with _translate_connection_errors():
+                connection = await stack.enter_async_context(self._engine.begin())
             yield connection
 
     @asynccontextmanager
     async def autocommit(self) -> AsyncIterator[AsyncConnection]:
         """供單一查詢使用，省去 BEGIN 與 ROLLBACK 的兩次往返。多個敘述之間沒有一致的快照。"""
-        async with self._autocommit_engine.connect() as connection:
+        async with AsyncExitStack() as stack:
+            with _translate_connection_errors():
+                connection = await stack.enter_async_context(self._autocommit_engine.connect())
             yield connection
 
     async def ping(self) -> None:
@@ -66,18 +73,33 @@ def _discard_closed_connection(dbapi_connection, _record, _proxy) -> None:
         raise exc.DisconnectionError
 
 
+@contextmanager
+def _translate_connection_errors() -> Iterator[None]:
+    # 只在取得連線時轉換。其他地方的 TimeoutError 與 OSError 不一定與資料庫有關，
+    # 若一律視為資料庫無法使用，會掩蓋真正的錯誤
+    try:
+        yield
+    except (OSError, exc.TimeoutError) as error:
+        raise DatabaseUnavailableError(type(error).__name__) from error
+
+
 def is_database_unavailable(error: BaseException) -> bool:
     """是否為無法連線或連線數不足，而不是 SQL 本身的錯誤。"""
-    if isinstance(error, exc.TimeoutError):  # 等不到連線池的連線
+    if isinstance(error, DatabaseUnavailableError):
         return True
     if isinstance(error, exc.DBAPIError):
         if error.connection_invalidated:
             return True
         return _has_unavailable_sqlstate(getattr(error.orig, "sqlstate", None))
-    if isinstance(error, asyncpg.PostgresError):
-        return _has_unavailable_sqlstate(error.sqlstate)
     # 建立連線時的錯誤不會被 SQLAlchemy 包裝
-    return isinstance(error, (ConnectionError, socket.gaierror, TimeoutError))
+    return isinstance(error, asyncpg.PostgresError) and _has_unavailable_sqlstate(error.sqlstate)
+
+
+def describe_unavailable(error: BaseException) -> str:
+    """供日誌使用的錯誤類型。"""
+    if isinstance(error, DatabaseUnavailableError) and error.__cause__ is not None:
+        return type(error.__cause__).__name__
+    return type(error).__name__
 
 
 def _has_unavailable_sqlstate(sqlstate: str | None) -> bool:

@@ -30,6 +30,8 @@ async def get_health(runtime: RuntimeDep) -> HealthResponse:
     try:
         async with asyncio.timeout(DATABASE_TIMEOUT_SECONDS):
             await runtime.db.ping()
+    except TimeoutError as error:
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE) from error
     except Exception as error:
         # 每隔數秒就會呼叫一次，因此不記錄日誌，只回覆狀態
         if is_database_unavailable(error):

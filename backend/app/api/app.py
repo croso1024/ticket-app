@@ -5,10 +5,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import docs, health
+from app.api.authorization import SecuredRoute, ensure_routes_are_secured
 from app.api.middleware import RequestContextMiddleware
+from app.api.origin import OriginMiddleware
 from app.api.responses import install_error_handlers
 from app.core.config import Settings
+from app.modules.auth.router import router as auth_router
 from app.runtime import capture_library_logs, create_runtime
 
 API_PREFIX = "/api/v1"
@@ -30,12 +33,18 @@ def create_app(settings: Settings, *, capture_logs: bool = False) -> FastAPI:
         lifespan=lifespan,
         # 結尾多了斜線時回覆 404，不轉址
         redirect_slashes=False,
-        docs_url=f"{API_PREFIX}/docs",
-        redoc_url=None,
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        # 文件由 app/api/docs.py 提供
+        openapi_url=None,
     )
+    # 直接在 app 上註冊的端點也必須宣告授權規則
+    app.router.route_class = SecuredRoute
     install_error_handlers(app)
-    app.include_router(health.router, prefix=API_PREFIX)
+    docs.install_openapi(app)
+    for router in (auth_router, health.router, docs.router):
+        app.include_router(router, prefix=API_PREFIX)
+    ensure_routes_are_secured(app)
+    # 後加入的在外層。Origin 被拒絕的請求也要有 request_id 與存取日誌
+    app.add_middleware(OriginMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(
         RequestContextMiddleware,
         get_logs=lambda: app.state.runtime.logs,

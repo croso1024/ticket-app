@@ -16,6 +16,8 @@
   - 排序一律以編號作為最後的依據，避免同值的資料重複或遺漏。
 - 活動與訂單的回應包含 `server_time`（取自資料庫）；列表放在最外層，與 `items` 並列。
 - 除了座位配置，所有回應都帶 `Cache-Control: no-store`。
+- 請求內容以 `application/json` 傳送（匯入除外）。含有未定義的欄位時回覆 `validation_failed`，避免拼錯欄位名稱卻以為已生效。
+- 文字欄位會移除前後的空白，且不可包含換行與 tab 以外的控制字元。密碼不做任何處理。
 
 ### 登入憑證
 
@@ -83,6 +85,10 @@
 | `POST /auth/login` | 登入，設定 cookie | ✓ | ✓ | ✓ | ✓ | 200 | `invalid_credentials`、`account_disabled` | A13、A14 |
 | `POST /auth/logout` | 登出目前裝置 | ✓ | ✓ | ✓ | ✗ | 204 | | A2、A3、A4 |
 | `GET /auth/me` | 目前使用者的 `id`、`email`、`role` | ✓ | ✓ | ✓ | ✗ | 200 | | A3 |
+
+- `email` 不分大小寫，一律以小寫保存與回傳，最多 254 個字元，只接受 ASCII。
+- `password` 註冊時為 8～128 個字元。
+- 註冊與登入都回傳使用者的 `id`、`email`、`role`，與 `GET /auth/me` 相同。
 
 ### 活動
 

@@ -78,7 +78,8 @@ async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse
     assert isinstance(error, RequestValidationError)
     # 不回傳使用者輸入的內容：可能是密碼，也可能含有無法編碼的字元
     fields = [
-        {"field": _field_name(item["loc"]), "message": item["msg"]} for item in error.errors()
+        {"field": _field_name(item["loc"]), "message": _field_message(item)}
+        for item in error.errors()
     ]
     return error_response(ErrorCode.VALIDATION_FAILED, details={"fields": fields})
 
@@ -90,6 +91,36 @@ def _field_name(location: tuple[int | str, ...]) -> str:
     if not names or (source == "body" and len(path) == 1 and isinstance(path[0], int)):
         return str(source)
     return ".".join(names)
+
+
+# 使用者會看到的訊息使用繁體中文。未列出的類型沿用 pydantic 的英文訊息
+_FIELD_MESSAGES = {
+    "missing": "此欄位為必填",
+    "extra_forbidden": "沒有這個欄位",
+    "json_invalid": "JSON 格式錯誤",
+    "string_type": "必須是文字",
+    "string_unicode": "包含無法辨識的字元",
+    "string_too_short": "至少需要 {min_length} 個字元",
+    "string_too_long": "最多 {max_length} 個字元",
+    "string_pattern_mismatch": "格式不正確",
+    "int_type": "必須是整數",
+    "int_parsing": "必須是整數",
+    "int_from_float": "必須是整數",
+    "int_parsing_size": "數字超出範圍",
+    "greater_than_equal": "不可小於 {ge}",
+    "less_than_equal": "不可大於 {le}",
+    "too_short": "至少需要 {min_length} 項",
+    "too_long": "最多 {max_length} 項",
+    "list_type": "必須是陣列",
+    "model_attributes_type": "必須是 JSON 物件",
+}
+
+
+def _field_message(item: Mapping[str, Any]) -> str:
+    template = _FIELD_MESSAGES.get(item["type"])
+    if template is None:
+        return item["msg"]
+    return template.format(**item.get("ctx", {}))
 
 
 _FRAMEWORK_ERRORS = {

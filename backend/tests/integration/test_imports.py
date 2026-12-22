@@ -1,15 +1,19 @@
 """座位匯入的端點與執行結果（I1、I3～I15）。"""
 
+import contextlib
 import csv
+import gc
 import io
 import json
+import weakref
 
 import pytest
 
 from app.modules.auth.roles import Role
 from app.modules.auth.service import set_active, set_role
-from app.modules.seat_import import service
+from app.modules.seat_import import jobs, service
 from app.modules.seat_import.jobs import MAX_ATTEMPTS, TASK_NAME
+from app.modules.seat_import.parser import InvalidFileError
 from app.modules.seat_import.uploads import MAX_BODY_BYTES, MAX_FILE_BYTES
 from tests.support.accounts import log_in, sign_in
 from tests.support.api import error_code
@@ -298,6 +302,35 @@ async def test_job_that_never_finishes_is_abandoned(sql, worker, owner, draft):
     again = await import_file(worker, owner, draft, VALID)
     assert (again["status"], again["imported_count"]) == ("succeeded", 3)
     assert again["id"] != job["id"]
+
+
+@pytest.mark.parametrize("error", [InvalidFileError, RuntimeError])
+async def test_failed_parsing_releases_the_file(worker, owner, draft, monkeypatch, error):
+    """檔案內容最多 20MB。例外若與區域變數互相參照，須等到垃圾回收才會釋放，而大型的 bytes
+
+    不會觸發回收，連續執行多個無法解析的檔案後就會達到記憶體上限。
+    """
+
+    class Marker:
+        pass
+
+    markers = []
+
+    def broken_parse(*_):
+        # 與檔案內容相同，由解析的 frame 持有
+        marker = Marker()
+        markers.append(weakref.ref(marker))
+        raise error("broken")
+
+    monkeypatch.setattr(jobs, "parse_file", broken_parse)
+    await create_import(owner, draft, VALID)
+    gc.disable()
+    try:
+        with contextlib.suppress(RuntimeError):
+            await run_task(worker, TASK_NAME)
+        assert [marker() for marker in markers] == [None]
+    finally:
+        gc.enable()
 
 
 async def test_seats_are_not_added_to_a_published_event(sql, worker, owner, draft):

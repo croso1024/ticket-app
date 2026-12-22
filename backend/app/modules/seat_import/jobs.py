@@ -152,6 +152,9 @@ async def _parse(db: Database, job: Row, zones: dict[str, int]) -> ParsedFile:
         # 停止時 thread 仍在執行，程序必須等它結束
         progress.should_stop = True
         parsing.cancel()
+        # 失敗時例外的 traceback 會參照此處的區域變數，而 parsing 又持有該例外。不解除的話，
+        # 檔案內容要等到垃圾回收才會釋放
+        del parsing
 
 
 async def _load_content(db: Database, job_id: int) -> bytes:

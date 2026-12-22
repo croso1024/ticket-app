@@ -5,6 +5,7 @@
 """
 
 import hashlib
+import unicodedata
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -23,6 +24,9 @@ MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_BODY_BYTES = MAX_FILE_BYTES + 64 * 1024
 CHUNK_BYTES = 1024 * 1024
 MAX_FILE_NAME_LENGTH = 255
+# 每個 API 程序同時處理的上傳數。每個上傳約占數 MB 的記憶體，寫入時也占用一條資料庫連線，
+# 沒有上限時，大量同時上傳會讓 API 超過記憶體上限，並讓下單等不到連線
+MAX_CONCURRENT_UPLOADS = 8
 
 _FIELDS = frozenset({"file", "mode"})
 
@@ -69,14 +73,27 @@ class Upload:
             yield chunk
 
 
+_active_uploads = 0
+
+
 @asynccontextmanager
 async def receive_upload(request: Request) -> AsyncIterator[Upload]:
-    """接收並檢查整個檔案。超過 1MB 的內容暫存於容器內的檔案，離開區塊時刪除。"""
-    form = await _receive_form(request)
+    """接收並檢查整個檔案。超過 1MB 的內容暫存於容器內的檔案，離開區塊時刪除。
+
+    同時處理的數量已達上限時，在接收之前就回覆 service_unavailable，不排隊等待。
+    """
+    global _active_uploads
+    if _active_uploads >= MAX_CONCURRENT_UPLOADS:
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE, message="目前上傳的人數較多，請稍後再試")
+    _active_uploads += 1
     try:
-        yield await _check_form(form)
+        form = await _receive_form(request)
+        try:
+            yield await _check_form(form)
+        finally:
+            await form.close()
     finally:
-        await form.close()
+        _active_uploads -= 1
 
 
 async def _receive_form(request: Request) -> FormData:
@@ -129,7 +146,8 @@ def _check_mode(value: object) -> ImportMode:
 def _check_file_name(value: str) -> tuple[str, FileFormat]:
     # 部分瀏覽器會附上路徑。只供顯示，不用於存取檔案
     name = PurePosixPath(value.replace("\\", "/")).name.strip()
-    if not name.isprintable() or len(name) > MAX_FILE_NAME_LENGTH:
+    has_invalid_character = any(unicodedata.category(c) in ("Cc", "Cs") for c in name)
+    if has_invalid_character or len(name) > MAX_FILE_NAME_LENGTH:
         raise field_error("file", f"檔名不可包含控制字元，且最多 {MAX_FILE_NAME_LENGTH} 個字元")
     suffix = PurePosixPath(name).suffix.lower().removeprefix(".")
     for file_format in get_args(FileFormat):

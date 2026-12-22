@@ -1,5 +1,6 @@
 """座位匯入的端點與執行結果（I1、I3～I15）。"""
 
+import asyncio
 import contextlib
 import csv
 import gc
@@ -9,9 +10,10 @@ import weakref
 
 import pytest
 
+from app.core.checkpoints import Checkpoint, pause_at
 from app.modules.auth.roles import Role
 from app.modules.auth.service import set_active, set_role
-from app.modules.seat_import import jobs, service
+from app.modules.seat_import import jobs, service, uploads
 from app.modules.seat_import.jobs import MAX_ATTEMPTS, TASK_NAME
 from app.modules.seat_import.parser import InvalidFileError
 from app.modules.seat_import.uploads import MAX_BODY_BYTES, MAX_FILE_BYTES
@@ -367,6 +369,29 @@ async def test_invalid_uploads(sql, owner, draft, options, field):
     [problem] = response.json()["error"]["details"]["fields"]
     assert problem["field"] == field
     assert await sql.fetchval("SELECT count(*) FROM import_jobs") == 0
+
+
+@pytest.mark.parametrize("name", ["座位　表.csv", "座位\u00a0表.csv", "seats (1).csv"])
+async def test_file_names_may_contain_any_spaces(owner, draft, name):
+    assert (await create_import(owner, draft, VALID, name=name))["file_name"] == name
+
+
+async def test_concurrent_uploads_are_limited(api, sql, owner, draft, monkeypatch):
+    """沒有上限時，大量同時上傳會讓 API 超過記憶體上限。達到上限時不接收內容。"""
+    monkeypatch.setattr(uploads, "MAX_CONCURRENT_UPLOADS", 1)
+    other = await create_draft(api, owner)
+    with pause_at(Checkpoint.IMPORT_CREATE_LOCKED) as gate:
+        first = asyncio.create_task(request_import(owner, draft, VALID))
+        await gate.reached()
+        rejected = await request_import(owner, other, VALID)
+        assert (rejected.status_code, error_code(rejected)) == (503, "service_unavailable")
+        gate.release()
+        assert (await first).status_code == 202
+    # 失敗的上傳也必須歸還名額
+    for _ in range(2):
+        invalid = await request_import(owner, other, VALID, name="seats.txt")
+        assert invalid.status_code == 422
+    await create_import(owner, other, VALID)
 
 
 @pytest.mark.parametrize("content", [b"", b"x", b"--b\r\nX: y\r\n\r\nz\r\n--b--\r\n"])

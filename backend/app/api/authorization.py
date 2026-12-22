@@ -119,7 +119,8 @@ async def authorize(connection: HTTPConnection, access: Access) -> User | None:
     return user
 
 
-def _get_current_user(request: Request) -> User:
+# 必須是 async，理由見 app/api/dependencies.py
+async def _get_current_user(request: Request) -> User:
     return request.state.user
 
 

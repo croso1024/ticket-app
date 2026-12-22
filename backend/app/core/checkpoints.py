@@ -1,0 +1,88 @@
+"""檢查點：在關鍵步驟之間定點注入故障（DESIGN.md「故障與時鐘的測試方式」）。
+
+程式在關鍵位置呼叫 `await checkpoint(Checkpoint.X)`，預設不做任何事。只能由下列兩種方式啟用，
+請求內容無法觸發：
+
+- 跨程序：環境變數 `CHECKPOINT_KILL_AT=<名稱>`，程序到達時立即以 SIGKILL 終止自己。
+- 同一程序內：測試以 `pause_at()` 讓到達的 task 停住，直到放行。
+"""
+
+import asyncio
+import os
+import signal
+from collections.abc import Iterator
+from contextlib import contextmanager
+from enum import StrEnum
+
+
+class Checkpoint(StrEnum):
+    """所有檢查點的名稱。新增時在此加一項，並於程式的對應位置呼叫 `checkpoint()`。"""
+
+    WORKER_STARTED = "worker.started"
+
+
+class PauseGate:
+    """控制停在檢查點的 task。"""
+
+    def __init__(self, limit: int | None) -> None:
+        self._remaining = limit
+        self._arrived = asyncio.Event()
+        self._released = asyncio.Event()
+
+    async def reached(self, timeout: float = 10.0) -> None:  # noqa: ASYNC109 - 測試用的上限
+        """等到有 task 停在檢查點。"""
+        async with asyncio.timeout(timeout):
+            await self._arrived.wait()
+
+    def release(self) -> None:
+        self._released.set()
+
+    async def pass_through(self) -> None:
+        if self._remaining is not None:
+            if self._remaining == 0:
+                return
+            self._remaining -= 1
+        self._arrived.set()
+        await self._released.wait()
+
+
+_kill_at: Checkpoint | None = None
+_gates: dict[Checkpoint, PauseGate] = {}
+
+
+async def checkpoint(name: Checkpoint) -> None:
+    if name is _kill_at:
+        _kill_current_process()
+    gate = _gates.get(name)
+    if gate is not None:
+        await gate.pass_through()
+
+
+def kill_at(name: Checkpoint | None) -> None:
+    """程序啟動時依環境變數設定。None 代表停用。"""
+    global _kill_at
+    _kill_at = name
+
+
+@contextmanager
+def pause_at(name: Checkpoint, *, limit: int | None = 1) -> Iterator[PauseGate]:
+    """讓到達檢查點的 task 停住。`limit` 為最多停住幾個，其餘直接通過；None 代表全部停住。
+
+    離開區塊時一律放行，避免測試失敗後留下停住的 task。
+    """
+    if name in _gates:
+        raise RuntimeError(f"檢查點 {name} 已經在使用中")
+    gate = PauseGate(limit)
+    _gates[name] = gate
+    try:
+        yield gate
+    finally:
+        del _gates[name]
+        gate.release()
+
+
+def _kill_current_process() -> None:
+    # 不可攔截，不執行 finally、atexit 與連線關閉，等同 kill -9
+    os.kill(os.getpid(), signal.SIGKILL)
+    # 容器內 PID 1 會忽略自己送出的 SIGKILL，此時直接結束程序，同樣不執行清理
+    os._exit(128 + signal.SIGKILL)

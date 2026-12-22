@@ -1,0 +1,76 @@
+"""從環境變數讀取設定。必填的項目缺少或格式錯誤時，啟動就會失敗。"""
+
+import re
+from typing import Annotated, Self
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.core.checkpoints import Checkpoint
+
+_ORIGIN = re.compile(r"https?://[^/\s,]+")
+
+
+class ConfigError(Exception):
+    """列出所有不合法的環境變數。訊息不包含設定值，避免洩漏密碼。"""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("；".join(problems))
+        self.problems = problems
+
+
+class Settings(BaseSettings):
+    """API、worker 與初始化程序共用的設定。欄位名稱的大寫即為環境變數名稱。"""
+
+    model_config = SettingsConfigDict(
+        # Docker Compose 的 ${NAME:-} 會傳入空字串，視為未設定
+        env_ignore_empty=True,
+        # 錯誤訊息不顯示設定值
+        hide_input_in_errors=True,
+        frozen=True,
+    )
+
+    database_url: SecretStr
+    db_pool_size: Annotated[int, Field(ge=1, le=200)] = 20
+    db_pool_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
+
+    payment_service_url: str = "http://payment-service:8000"
+    payment_service_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
+
+    # A14：以逗號分隔。NoDecode 讓 pydantic-settings 不把內容當成 JSON 解析
+    allowed_origins: Annotated[frozenset[str], NoDecode] = frozenset()
+
+    # 定點故障注入，只供測試使用（見 app/core/checkpoints.py）。名稱不存在時拒絕啟動
+    checkpoint_kill_at: Checkpoint | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def _check_database_url(cls, value: SecretStr) -> SecretStr:
+        parts = urlsplit(value.get_secret_value())
+        if parts.scheme != "postgresql" or not parts.hostname or not parts.path.strip("/"):
+            raise ValueError("格式必須是 postgresql://帳號:密碼@主機:5432/資料庫")
+        return value
+
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def _parse_origins(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        origins = frozenset(item.strip().lower() for item in value.split(",") if item.strip())
+        # 瀏覽器送出的 Origin 沒有路徑與結尾的斜線，設定錯誤時會全部被拒絕，因此啟動時就檢查
+        if any(_ORIGIN.fullmatch(origin) is None for origin in origins):
+            raise ValueError("每一項必須是 http(s)://主機[:port]，不含路徑與結尾的斜線")
+        return origins
+
+    @classmethod
+    def load(cls) -> Self:
+        try:
+            return cls()
+        except ValidationError as error:
+            raise ConfigError(
+                [
+                    f"{'.'.join(str(part) for part in item['loc']).upper()}：{item['msg']}"
+                    for item in error.errors(include_input=False)
+                ]
+            ) from None

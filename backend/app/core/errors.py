@@ -1,0 +1,44 @@
+"""錯誤 code 與共同的錯誤格式（DESIGN.md「錯誤格式」、docs/API.md 第五節）。"""
+
+from enum import Enum
+from typing import Any
+
+
+class ErrorCode(Enum):
+    """每個 code 固定對應一個狀態碼與預設訊息。前端只依 code 判斷，既有的 code 不可改變意義。"""
+
+    BAD_REQUEST = ("bad_request", 400, "無法解析請求")
+    FORBIDDEN = ("forbidden", 403, "沒有權限執行此操作")
+    NOT_FOUND = ("not_found", 404, "找不到指定的資源")
+    METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "此路徑不支援這個方法")
+    VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
+    INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
+    SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")
+
+    def __init__(self, code: str, status: int, message: str) -> None:
+        self.code = code
+        self.status = status
+        self.message = message
+
+
+class AppError(Exception):
+    """業務規則或授權拒絕請求時丟出，由 API 轉為共同的錯誤格式。"""
+
+    def __init__(
+        self,
+        code: ErrorCode,
+        *,
+        message: str | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(code.code)
+        self.code = code
+        self.message = message if message is not None else code.message
+        self.details = details if details is not None else {}
+
+
+def field_error(field: str, message: str) -> AppError:
+    """需要查詢資料庫才能判斷的欄位錯誤，格式與 schema 驗證失敗相同。"""
+    return AppError(
+        ErrorCode.VALIDATION_FAILED, details={"fields": [{"field": field, "message": message}]}
+    )

@@ -9,6 +9,7 @@ import pytest
 
 from app.core.checkpoints import Checkpoint, pause_at
 from app.modules.events.service import lock_event
+from app.modules.orders import idempotency
 from tests.support.accounts import log_in, sign_in
 from tests.support.api import make_settings, running_api, warm_up
 from tests.support.database import wait_until_blocked
@@ -157,6 +158,32 @@ async def test_same_key_sent_at_the_same_time(replicas, sql):
     assert await sql.fetchval("SELECT count(*) FROM orders") == 1
 
 
+async def test_result_committed_before_the_key_is_locked_is_replayed(api, sql, monkeypatch):
+    """第一次的結果在重送的請求即將取得鎖時才提交：重送必須看到結果，不可再處理一次。
+
+    先查詢再取得鎖時，查詢看不到尚未提交的結果，取得鎖之後就會重複下單。
+    """
+    buyer = await sign_in(api)
+    event = await create_published(api, buyer)
+    lock = idempotency.lock
+    with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
+        first = asyncio.create_task(request_order(buyer, event, key="k"))
+        await gate.reached()
+
+        async def lock_after_the_first_commits(connection, key) -> None:
+            gate.release()
+            await first
+            await lock(connection, key)
+
+        monkeypatch.setattr(idempotency, "lock", lock_after_the_first_commits)
+        async with asyncio.timeout(5):
+            second = await request_order(buyer, event, key="k")
+    assert ((await first).status_code, second.status_code) == (201, 201), second.text
+    assert second.headers["Idempotency-Replayed"] == "true"
+    assert second.json()["id"] == (await first).json()["id"]
+    assert await sql.fetchval("SELECT count(*) FROM orders") == 1
+
+
 async def test_key_in_progress_is_answered_immediately(api, sql):
     """B16：第一筆仍在處理時不等待。此時無法比對內容，內容不同也得到相同的回覆。"""
     buyer = await sign_in(api)
@@ -185,11 +212,12 @@ async def test_seat_being_ordered_is_unavailable_without_waiting(api, sql):
     with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
         first = asyncio.create_task(request_order(buyer, event, seats=seats[:2]))
         await gate.reached()
-        response = await request_order(rival, event, seats=seats[1:3])
-        assert outcome(response) == "seats_unavailable"
-        assert response.json()["error"]["details"] == {"seat_ids": seats[1:2]}
-        # 系統配位時跳過被鎖定的座位
-        order = await place_order(rival, event, quantity=2)
+        async with asyncio.timeout(5):
+            response = await request_order(rival, event, seats=seats[1:3])
+            assert outcome(response) == "seats_unavailable"
+            assert response.json()["error"]["details"] == {"seat_ids": seats[1:2]}
+            # 系統配位時跳過被鎖定的座位
+            order = await place_order(rival, event, quantity=2)
         assert [item["seat_id"] for item in order["items"]] == seats[2:]
         gate.release()
         assert outcome(await first) == "201"

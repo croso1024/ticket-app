@@ -16,6 +16,10 @@ from app.modules.orders.models import OrderStatus
 _ACTIVE = "('pending_payment', 'payment_processing')"
 
 
+class OrderStateError(Exception):
+    """要求了不允許的狀態轉換。呼叫端必須先檢查並回覆對應的錯誤，發生時代表程式有錯。"""
+
+
 @dataclass(frozen=True, slots=True)
 class LockedOrder:
     """已鎖定的訂單。內容於取得鎖之後才讀取，直到 transaction 結束都不會被其他人改變。"""
@@ -71,13 +75,15 @@ async def lock_overdue_orders(
 
 async def expire(connection: AsyncConnection, order: LockedOrder) -> None:
     """將已過期限的訂單轉為逾時，並釋放座位與額度。處理中的付款不受影響，之後繼續查詢（B21）。"""
-    assert order.is_overdue
+    if not order.is_overdue:
+        raise OrderStateError(f"訂單為 {order.status}，尚未逾時")
     await _finish(connection, order, "expired")
 
 
 async def cancel(connection: AsyncConnection, order: LockedOrder) -> None:
     """取消訂單並釋放座位與額度。已付款時，退款由呼叫端在同一個 transaction 提出。"""
-    assert order.status in ("pending_payment", "paid") and not order.is_overdue
+    if order.status not in ("pending_payment", "paid") or order.is_overdue:
+        raise OrderStateError(f"訂單為 {order.status}，不可取消")
     await _finish(connection, order, "cancelled")
 
 

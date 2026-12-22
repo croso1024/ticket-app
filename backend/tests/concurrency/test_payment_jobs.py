@@ -94,3 +94,28 @@ async def test_query_and_callback_take_effect_once(api, gateway, workers, orders
     assert {response.status_code for response in responses} == {200}
     assert await sql.fetchval("SELECT count(*) FROM seat_events WHERE status = 'sold'") == 30
     assert await sql.fetchval("SELECT count(*) FROM payments WHERE status = 'succeeded'") == 15
+
+
+@pytest.mark.parametrize("task", [QUERY, REFUND])
+async def test_overlapping_claims_do_not_take_the_same_payment(gateway, workers, orders, sql, task):
+    """付款被鎖定時，兩個 worker 都必須略過，不可等待後再各自領取一次。
+
+    只讓兩個 worker 同時開始並不足夠：領取的時間很短，先開始的一方多半在另一方讀取
+    之前就已提交。因此由測試持有鎖，讓兩者都在提交之前就讀到相同的付款。
+    """
+    for buyer, order in orders:
+        if task == QUERY:
+            await start_payment(buyer, order)
+        else:
+            await pay(buyer, order)
+            await cancel_order(buyer, order)
+    await make_due(sql)
+    async with sql.transaction():
+        await sql.execute("SELECT FROM payments FOR UPDATE")
+        claiming = [asyncio.create_task(run_task(worker, task)) for worker in workers]
+        # 有 SKIP LOCKED 時立即結束；沒有時兩者都停在這裡等待鎖
+        await asyncio.wait(claiming, timeout=1)
+    await asyncio.gather(*claiming)
+    await run_task(workers[0], task)
+    calls = gateway.queried if task == QUERY else gateway.refunded
+    assert Counter(Counter(payment_id for payment_id, _ in calls).values()) == {1: len(orders)}

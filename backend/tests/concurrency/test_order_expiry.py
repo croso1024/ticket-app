@@ -5,11 +5,13 @@ import asyncio
 import pytest
 
 from app.core.checkpoints import Checkpoint, pause_at
+from app.modules.orders import seats as seat_store
 from tests.support.accounts import sign_in
 from tests.support.api import warm_up
 from tests.support.database import wait_until_blocked
 from tests.support.events import create_published
 from tests.support.orders import (
+    cancel_order,
     let_hold_expire,
     outcome,
     place_order,
@@ -73,6 +75,45 @@ async def test_worker_with_an_outdated_list_does_not_release_again(api, workers,
     row = await sql.fetchrow("SELECT status, order_id FROM seats WHERE id = $1", seat)
     assert tuple(row) == ("held", order["id"])
     assert await released_events(sql) == 1
+
+
+async def test_outdated_worker_cannot_release_a_resold_seat(api, workers, sql):
+    """原本的使用者還有另一筆有效的訂單，因此重複釋放額度不會低於 0，資料庫的限制擋不住。"""
+    buyer, rival = await sign_in(api), await sign_in(api)
+    event = await create_published(api, buyer)
+    [seat, another, *_] = await seat_ids(sql, event)
+    overdue = await place_order(buyer, event, seats=[seat])
+    await place_order(buyer, event, seats=[another])
+    await let_hold_expire(sql, overdue)
+    with pause_at(Checkpoint.ORDER_EXPIRY_LISTED) as gate:
+        outdated = asyncio.create_task(run_task(workers[0], TASK))
+        await gate.reached()
+        await run_task(workers[1], TASK)
+        order = await place_order(rival, event, seats=[seat])
+        gate.release()
+        await outdated
+    row = await sql.fetchrow("SELECT status, order_id FROM seats WHERE id = $1", seat)
+    assert tuple(row) == ("held", order["id"])
+    assert await sql.fetchval("SELECT count(*) FROM seat_events WHERE status = 'available'") == 1
+    quota = await sql.fetchval(
+        "SELECT seat_count FROM purchase_quotas WHERE user_id = $1", buyer.user.id
+    )
+    assert quota == 1
+
+
+async def test_seats_of_another_order_are_never_released(api, sql):
+    """最後一層保護：即使呼叫端判斷錯誤，也只能釋放仍屬於該訂單的座位，否則撤銷整個 transaction。"""
+    buyer, rival = await sign_in(api), await sign_in(api)
+    event = await create_published(api, buyer)
+    [seat, *_] = await seat_ids(sql, event)
+    former = await place_order(buyer, event, seats=[seat])
+    assert outcome(await cancel_order(buyer, former)) == "200"
+    current = await place_order(rival, event, seats=[seat])
+    with pytest.raises(seat_store.SeatStateError):
+        async with api.runtime.db.transaction() as connection:
+            await seat_store.release(connection, former["id"], expected=1)
+    row = await sql.fetchrow("SELECT status, order_id FROM seats WHERE id = $1", seat)
+    assert tuple(row) == ("held", current["id"])
 
 
 async def test_many_orders_are_released_once_by_two_workers(api, workers, sql):

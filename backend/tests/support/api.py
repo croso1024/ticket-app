@@ -1,11 +1,13 @@
 """在測試程序內執行 API，連線到真正的資料庫。"""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy import text
 
 from app.api.app import create_app
 from app.core.config import Settings
@@ -29,6 +31,22 @@ class RunningApi:
         return httpx.AsyncClient(
             transport=httpx.ASGITransport(self.app), base_url="http://testserver/api/v1"
         )
+
+
+async def warm_up(*apis: RunningApi) -> None:
+    """先建立連線池的所有連線。
+
+    測試同時送出的請求之前必須呼叫。否則只有第一個請求有現成的連線，會在其他請求連上資料庫之前
+    就執行完畢，測試看起來有併發，實際上是依序執行，拿掉保護機制也不會失敗。
+    """
+
+    async def hold_connection(api: RunningApi) -> None:
+        async with api.runtime.db.autocommit() as connection:
+            await connection.execute(text("SELECT pg_sleep(0.05)"))
+
+    await asyncio.gather(
+        *(hold_connection(api) for api in apis for _ in range(api.runtime.settings.db_pool_size))
+    )
 
 
 def make_settings(database_url: str, **overrides) -> Settings:

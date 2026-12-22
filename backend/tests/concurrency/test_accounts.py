@@ -6,7 +6,7 @@ from collections import Counter
 from app.core.checkpoints import Checkpoint, pause_at
 from app.modules.auth.service import set_active
 from tests.support.accounts import PASSWORD, create_user, log_in
-from tests.support.api import error_code, make_settings, running_api
+from tests.support.api import error_code, make_settings, running_api, warm_up
 from tests.support.database import wait_until_blocked
 
 
@@ -15,6 +15,7 @@ async def test_same_email_registered_at_the_same_time(database_url, sql):
     account = {"email": "a@example.com", "password": PASSWORD}
     settings = make_settings(database_url)
     async with running_api(settings) as first, running_api(settings) as second:
+        await warm_up(first, second)
         responses = await asyncio.gather(
             *(
                 api.client.post("/auth/register", json=account)

@@ -63,15 +63,17 @@ async def get_event(db: Database, user: User, event_id: int) -> Event:
         return await load_visible_event(connection, user, event_id)
 
 
-async def publish_event(db: Database, user: User, event_id: int, version: int) -> Event:
-    """發布草稿。已發布時不做任何事，因此可安全地重送。"""
+async def publish_event(
+    db: Database, user: User, event_id: int, version: int
+) -> tuple[Event, bool]:
+    """發布草稿，回傳活動與這次是否真的發布。已發布時不做任何事，因此可安全地重送。"""
     async with db.transaction() as connection:
         await lock_event(connection, event_id)
         await checkpoint(Checkpoint.EVENT_PUBLISH_LOCKED)
         event = await load_visible_event(connection, user, event_id)
         ensure_can_manage(user, event)
         if event.status == "published":
-            return event
+            return event, False
         if event.version != version:
             raise AppError(ErrorCode.VERSION_CONFLICT, details={"current_version": event.version})
         # I1：匯入執行中不可發布。import_jobs 於第 6 項建立後，在此檢查並回覆 import_in_progress；
@@ -84,7 +86,7 @@ async def publish_event(db: Database, user: User, event_id: int, version: int) -
             text("UPDATE events SET status = 'published', version = version + 1 WHERE id = :id"),
             {"id": event_id},
         )
-        return await load_visible_event(connection, user, event_id)
+        return await load_visible_event(connection, user, event_id), True
 
 
 async def lock_event(connection: AsyncConnection, event_id: int) -> None:

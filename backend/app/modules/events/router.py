@@ -44,6 +44,7 @@ async def publish_event(
     event_id: ResourceId, body: PublishEventRequest, user: CurrentUserDep, runtime: RuntimeDep
 ) -> Event:
     """只限建立者與 Admin。已發布時回覆 200，不重複處理，也不比對 `version`。"""
-    event = await service.publish_event(runtime.db, user, event_id, body.version)
-    runtime.logs.info("event_published", event_id=event.id, version=event.version)
+    event, newly_published = await service.publish_event(runtime.db, user, event_id, body.version)
+    if newly_published:
+        runtime.logs.info("event_published", event_id=event.id, version=event.version)
     return event

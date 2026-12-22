@@ -374,3 +374,15 @@ async def test_operations_are_logged_with_request_id(api, sql):
         "SELECT payload FROM service_logs WHERE request_id = 'req-1' AND event = 'event_published'"
     )
     assert json.loads(payload) == {"event_id": draft["id"], "version": 2}
+
+
+async def test_only_the_actual_publishing_is_logged(api, sql):
+    """重送時沒有發布任何內容，若仍記錄，以日誌統計發布次數就會重複計算。"""
+    owner = await sign_in(api)
+    draft = await create_draft(api, owner, seats=1)
+    for _ in range(3):
+        assert (await publish(owner.client, draft)).status_code == 200
+    await api.runtime.logs.flush()
+    assert (
+        await sql.fetchval("SELECT count(*) FROM service_logs WHERE event = 'event_published'") == 1
+    )

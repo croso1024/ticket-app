@@ -10,17 +10,18 @@ from app.api.authorization import SecuredRoute, ensure_routes_are_secured
 from app.api.middleware import RequestContextMiddleware
 from app.api.origin import OriginMiddleware
 from app.api.responses import install_error_handlers
-from app.core.config import Settings
+from app.core.config import ApiSettings
 from app.modules.auth.router import router as auth_router
 from app.modules.events.router import router as events_router
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
+from app.modules.payments.router import router as payments_router
 from app.runtime import capture_library_logs, create_runtime
 
 API_PREFIX = "/api/v1"
 
 
-def create_app(settings: Settings, *, capture_logs: bool = False) -> FastAPI:
+def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
     """`capture_logs` 會改變整個程序的 logging 設定，只由正式的啟動點開啟。"""
 
     @asynccontextmanager
@@ -50,6 +51,7 @@ def create_app(settings: Settings, *, capture_logs: bool = False) -> FastAPI:
         events_router,
         orders_router,
         admin_orders_router,
+        payments_router,
         health.router,
         docs.router,
     ):

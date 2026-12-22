@@ -481,6 +481,8 @@
 | `orders.create.key_locked` | 下單時已取得 idempotency key 的鎖並確認沒有既有結果 |
 | `orders.create.seats_locked` | 下單時已鎖定座位，尚未建立訂單 |
 | `orders.create.committed` | 下單的 transaction 已提交，尚未回應 |
+| `payments.create.committed` | 付款已提交，尚未呼叫金流服務 |
+| `payments.result.locked` | 處理付款結果時已鎖定訂單與付款，尚未變更 |
 | `orders.expire.listed` | worker 已列出逾時的訂單，尚未鎖定 |
 | `orders.expire.locked` | worker 已鎖定逾時的訂單，尚未釋放座位 |
 

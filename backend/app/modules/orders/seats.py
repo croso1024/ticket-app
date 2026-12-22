@@ -116,6 +116,20 @@ async def hold(connection: AsyncConnection, order_id: int, seat_ids: list[int]) 
     )
 
 
+async def sell(connection: AsyncConnection, order_id: int, *, expected: int) -> None:
+    """付款成功後將訂單的座位標示為已售出。"""
+    await _change(
+        connection,
+        """
+        UPDATE seats SET status = 'sold', version = version + 1
+        WHERE id IN (SELECT seat_id FROM order_items WHERE order_id = :order_id)
+          AND order_id = :order_id AND status = 'held'
+        """,
+        {"order_id": order_id},
+        expected=expected,
+    )
+
+
 async def release(connection: AsyncConnection, order_id: int, *, expected: int) -> None:
     """釋放訂單的座位。只處理目前仍屬於此訂單的座位，不會動到已售給其他人的座位。"""
     await _change(

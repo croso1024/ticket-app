@@ -16,6 +16,7 @@ class ErrorCode(Enum):
     )
     UNAUTHENTICATED = ("unauthenticated", 401, "請先登入")
     INVALID_CREDENTIALS = ("invalid_credentials", 401, "帳號或密碼錯誤")
+    INVALID_SIGNATURE = ("invalid_signature", 401, "簽章錯誤")
     FORBIDDEN = ("forbidden", 403, "沒有權限執行此操作")
     ACCOUNT_DISABLED = ("account_disabled", 403, "帳號已停用")
     NOT_FOUND = ("not_found", 404, "找不到指定的資源")
@@ -27,12 +28,16 @@ class ErrorCode(Enum):
     SALE_NOT_OPEN = ("sale_not_open", 409, "目前不在售票期間")
     PURCHASE_LIMIT_EXCEEDED = ("purchase_limit_exceeded", 409, "每人每場活動最多購買 4 張")
     SEATS_UNAVAILABLE = ("seats_unavailable", 409, "座位已被選走，請重新選擇")
+    ORDER_EXPIRED = ("order_expired", 409, "訂單已逾時，請重新選擇座位")
+    PAYMENT_IN_PROGRESS = ("payment_in_progress", 409, "付款處理中，請等待結果")
+    ORDER_STATE_CONFLICT = ("order_state_conflict", 409, "訂單目前的狀態無法執行此操作")
     IDEMPOTENCY_IN_PROGRESS = ("idempotency_in_progress", 409, "相同的請求仍在處理中，請稍後再試")
     IDEMPOTENCY_KEY_REUSED = (
         "idempotency_key_reused",
         422,
         "此 Idempotency-Key 已用於內容不同的請求",
     )
+    PAYMENT_AMOUNT_MISMATCH = ("payment_amount_mismatch", 422, "金額與付款紀錄不同")
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
     INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
     SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")

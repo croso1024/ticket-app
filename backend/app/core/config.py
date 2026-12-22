@@ -22,7 +22,7 @@ class ConfigError(Exception):
 
 
 class Settings(BaseSettings):
-    """API、worker 與初始化程序共用的設定。欄位名稱的大寫即為環境變數名稱。"""
+    """API、worker、初始化程序與工具共用的設定。欄位名稱的大寫即為環境變數名稱。"""
 
     model_config = SettingsConfigDict(
         # Docker Compose 的 ${NAME:-} 會傳入空字串，視為未設定
@@ -38,6 +38,9 @@ class Settings(BaseSettings):
 
     payment_service_url: str = "http://payment-service:8000"
     payment_service_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
+
+    # 付款多久仍無結果時主動查詢，以及再次查詢的間隔（B21）
+    payment_query_interval_seconds: Annotated[float, Field(gt=0, le=3600)] = 10.0
 
     # A14：以逗號分隔。NoDecode 讓 pydantic-settings 不把內容當成 JSON 解析
     allowed_origins: Annotated[frozenset[str], NoDecode] = frozenset()
@@ -88,3 +91,10 @@ class Settings(BaseSettings):
                     for item in error.errors(include_input=False)
                 ]
             ) from None
+
+
+class ApiSettings(Settings):
+    """只有 API 需要的設定。"""
+
+    # 金流回呼的簽章金鑰，必須與金流服務相同
+    payment_callback_secret: SecretStr

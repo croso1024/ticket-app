@@ -25,9 +25,14 @@ TASK = "release_expired_orders"
 
 
 @pytest.fixture
-async def workers(database_url):
+async def workers(database_url, sql):
     async with running_worker(database_url) as first, running_worker(database_url) as second:
         yield first, second
+    # 重複釋放時，座位的張數檢查會撤銷整個 transaction，資料仍然正確，只留下錯誤的日誌
+    failures = await sql.fetch(
+        "SELECT payload FROM service_logs WHERE event = 'worker_task_failed'"
+    )
+    assert failures == []
 
 
 async def released_events(sql) -> int:

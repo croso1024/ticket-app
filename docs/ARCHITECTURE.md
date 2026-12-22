@@ -9,17 +9,17 @@ flowchart TB
     Browser["Web UI（React）<br/>搶票 / 監控後台"]
     Gateway["Gateway（Nginx）<br/>統一入口、分流"]
     API["API Service x N<br/>FastAPI"]
-    Worker["Workers<br/>背景工作"]
+    Worker["Workers<br/>短週期 / 批次"]
     Payment["Mock Payment<br/>模擬金流"]
     DB[("PostgreSQL<br/>唯一真實來源")]
 
     Browser -->|HTTP / 即時連線| Gateway
     Gateway --> API
-    API -->|交易、定時讀取座位事件、檢查告警| DB
+    API -->|交易、定時讀取座位事件、寫入日誌與指標、檢查告警| DB
     API -->|建立付款| Payment
     Payment -->|付款結果回呼| Gateway
     Worker -->|查詢付款結果、退款| Payment
-    Worker -->|匯入、匯出、逾時釋放、事件編號、指標| DB
+    Worker -->|匯入、匯出、逾時釋放、事件編號| DB
 ```
 
 ## 元件職責
@@ -28,9 +28,9 @@ flowchart TB
 |---|---|---|
 | Web UI | 即時座位圖、購票流程、監控與管理頁 | 不影響資料正確性 |
 | Gateway | 統一入口、分流到多個 API 副本、產生 `request_id` | 無法使用服務，資料不受影響 |
-| API Service | 驗證、授權、業務規則、交易、維持即時連線、讀取並推送座位事件、檢查告警規則 | 其他副本接手 |
+| API Service | 驗證、授權、業務規則、交易、維持即時連線、讀取並推送座位事件、量測並寫入存取日誌與每秒指標、檢查告警規則 | 其他副本接手 |
 | Database | 訂單、座位、額度、job、日誌、指標 | 停止交易 |
-| Workers | 匯入、報表匯出、逾時釋放、付款結果查詢、退款、座位事件編號、指標聚合 | 工作延後、座位圖暫停更新，重啟後接續；售票不受影響。由 API 發出告警，程序結束時由 Docker 自動重啟 |
+| Workers | 分為兩種，各自獨立執行。**短週期**：逾時釋放、付款結果查詢、退款、座位事件編號。**批次**：匯入、報表匯出，耗時且占用 CPU，分開後不會拖住短週期工作 | 短週期停止：工作延後、座位圖暫停更新。批次停止：匯入與匯出延後。兩者重啟後接續，售票不受影響。由 API 發出告警，程序結束時由 Docker 自動重啟 |
 | Mock Payment | 獨立服務，以非同步回呼通知結果，並提供查詢與退款端點；可模擬延遲、重複與失敗；不保存付款紀錄 | 付款中的訂單最後逾時；恢復後由背景工作查詢結果並補退款 |
 
 另有一次性的初始化程序，負責建立資料表與三種角色的測試帳號。
@@ -74,4 +74,4 @@ flowchart TB
 | `sample-data` | 座位匯入範例檔 |
 | `scripts` | 開發與測試用的輔助腳本 |
 
-API 與 worker 共用 `backend` 的程式碼與映像檔，以不同的啟動指令執行，避免業務規則寫兩份。
+API 與兩種 worker 共用 `backend` 的程式碼與映像檔，以不同的啟動指令執行，避免業務規則寫兩份。

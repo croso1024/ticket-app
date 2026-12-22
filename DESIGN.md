@@ -484,6 +484,8 @@
 | `orders.cancel.locked` | 取消時已鎖定訂單，尚未檢查狀態 |
 | `payments.create.committed` | 付款已提交，尚未呼叫金流服務 |
 | `payments.result.locked` | 處理付款結果時已鎖定訂單與付款，尚未變更 |
+| `payments.query.claimed` | worker 已領取待查詢的付款並提交，尚未呼叫金流服務 |
+| `payments.refund.completed` | 金流服務已完成退款，尚未記錄 |
 | `orders.expire.listed` | worker 已列出逾時的訂單，尚未鎖定 |
 | `orders.expire.locked` | worker 已鎖定逾時的訂單，尚未釋放座位 |
 

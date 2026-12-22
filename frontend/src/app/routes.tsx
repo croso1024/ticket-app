@@ -4,6 +4,9 @@ import { ApiError } from '@/api/errors'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
 import { RequireLogin } from '@/features/auth/RequireLogin'
+import { EventPage } from '@/features/events/EventPage'
+import { OrderPage } from '@/features/orders/OrderPage'
+import { OrdersPage } from '@/features/orders/OrdersPage'
 import { PageError } from '@/shared/PageState'
 
 import { Layout } from './Layout'
@@ -26,7 +29,9 @@ export const routes: RouteObject[] = [
             children: [
               { path: '/', element: <Navigate to="/events" replace /> },
               { path: '/events', element: null },
-              { path: '/orders', element: null },
+              { path: '/events/:eventId', element: <EventPage /> },
+              { path: '/orders', element: <OrdersPage /> },
+              { path: '/orders/:orderId', element: <OrderPage /> },
               { path: '*', element: <PageError error={new ApiError('not_found')} /> },
             ],
           },

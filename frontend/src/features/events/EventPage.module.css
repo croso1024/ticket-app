@@ -1,0 +1,86 @@
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 32px;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.badge {
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: #e1e5eb;
+  color: #3c4452;
+  font-weight: 600;
+}
+
+.onSale {
+  background: #dce8fc;
+  color: #154699;
+}
+
+.zones {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
+  /* 最多 100 個區域，超過約三列時在此區塊內捲動 */
+  max-height: 330px;
+  overflow-y: auto;
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 6px;
+  outline-offset: -2px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #dde1e8;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zone[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px #14171f;
+}
+
+.zone strong {
+  overflow-wrap: anywhere;
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.content {
+  flex: 999 1 620px;
+  min-width: 0;
+}
+
+.description {
+  padding: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.aside {
+  display: flex;
+  flex: 1 1 330px;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}

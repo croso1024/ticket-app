@@ -1,0 +1,96 @@
+.panel {
+  padding: 18px;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.countdown {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.quantities {
+  display: flex;
+  gap: 6px;
+}
+
+.quantities button {
+  width: 44px;
+  height: 44px;
+  border: 1px solid #b9c0cb;
+  border-radius: 6px;
+  background: #fff;
+  color: #14171f;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quantities button[aria-pressed='true'] {
+  border-color: #14171f;
+  background: #14171f;
+  color: #fff;
+}
+
+.quantities button:disabled {
+  background: #ebeef2;
+  color: #5f6877;
+  cursor: not-allowed;
+}
+
+.sum {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.total {
+  font-size: 24px;
+}
+
+.quota {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid #e6e9ee;
+}
+
+.blocks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.blocks span {
+  height: 8px;
+  border-radius: 2px;
+  background: #e1e5eb;
+}
+
+.blocks .used {
+  background: #e8590c;
+}
+
+.blocks .current {
+  background: #14171f;
+}
+
+.pending {
+  padding: 14px 18px;
+}
+
+.pending a {
+  flex: none;
+  padding: 11px 0;
+  font-weight: 600;
+}

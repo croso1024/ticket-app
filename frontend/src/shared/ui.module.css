@@ -1,0 +1,54 @@
+/* 各頁面共用的版面 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 24px 28px;
+}
+
+.narrow {
+  gap: 20px;
+  max-width: 1128px;
+  padding: 32px 24px 40px;
+}
+
+.page h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+.card {
+  border: 1px solid #dde1e8;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.secondary {
+  color: #555d6b;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.number {
+  font-variant-numeric: tabular-nums;
+}
+
+.between {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

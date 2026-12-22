@@ -5,10 +5,14 @@ import json
 import re
 
 import pytest
+from fastapi import Request
 from sqlalchemy import text
 
 from app.api.app import create_app
 from app.api.authorization import public
+from app.api.responses import parse_body
+from app.api.schemas import RequestBody, StrictInteger
+from app.core.errors import AppError, ErrorCode
 from tests.support.api import error_code, make_settings, running_api
 
 
@@ -77,6 +81,77 @@ async def test_access_log_is_saved(api, sql):
     }
 
 
+async def test_openapi_describes_the_actual_error_format(api):
+    schema = (await api.client.get("/openapi.json")).json()
+    assert "HTTPValidationError" not in json.dumps(schema)
+    expected = {"$ref": "#/components/schemas/ErrorResponse"}
+    assert "ErrorResponse" in schema["components"]["schemas"]
+
+    def error_statuses(method: str, path: str) -> set[str]:
+        responses = schema["paths"][f"/api/v1{path}"][method]["responses"]
+        errors = {status: item for status, item in responses.items() if status >= "400"}
+        for item in errors.values():
+            assert item["content"]["application/json"]["schema"] == expected
+        return set(errors)
+
+    assert error_statuses("post", "/auth/login") == {"401", "403", "422"}
+    assert error_statuses("get", "/auth/me") == {"401"}
+    assert error_statuses("post", "/events") == {"401", "403", "422"}
+    assert error_statuses("post", "/events/{event_id}/publish") == {
+        "401", "403", "404", "409", "422",
+    }  # fmt: skip
+
+
+async def test_error_response_can_include_headers(database_url):
+    settings = make_settings(database_url)
+    app = create_app(settings)
+
+    @app.get("/api/v1/replayed")
+    @public("測試")
+    async def replayed():
+        raise AppError(ErrorCode.EVENT_HAS_NO_SEATS, headers={"Idempotency-Replayed": "true"})
+
+    async with running_api(settings, app) as api:
+        response = await api.client.get("/replayed")
+    assert (response.status_code, error_code(response)) == (409, "event_has_no_seats")
+    assert response.headers["Idempotency-Replayed"] == "true"
+
+
+@pytest.mark.parametrize(
+    ("content", "field"),
+    [
+        (b'{"amount": "1"}', "amount"),
+        (b"{}", "amount"),
+        (b'{"amount": 1, "unknown": 1}', "unknown"),
+        (b"{", "body"),
+        (b"", "body"),
+        (b"[]", "body"),
+        (b"\xff", "body"),
+    ],
+)
+async def test_body_parsed_by_the_endpoint_uses_the_same_error_format(database_url, content, field):
+    """例如金流回呼必須先以原始內容驗證簽章，之後才能解析。"""
+
+    class Callback(RequestBody):
+        amount: StrictInteger
+
+    settings = make_settings(database_url)
+    app = create_app(settings)
+
+    @app.post("/api/v1/callback")
+    @public("測試")
+    async def callback(request: Request):
+        return {"amount": parse_body(Callback, await request.body()).amount}
+
+    async with running_api(settings, app) as api:
+        response = await api.client.post("/callback", content=content)
+        assert (response.status_code, error_code(response)) == (422, "validation_failed")
+        [problem] = response.json()["error"]["details"]["fields"]
+        assert problem["field"] == field
+        accepted = await api.client.post("/callback", content=b'{"amount": 1}')
+        assert accepted.json() == {"amount": 1}
+
+
 @pytest.fixture
 async def failing_api(database_url):
     """帶有各種失敗端點的 API。"""
@@ -98,7 +173,30 @@ async def failing_api(database_url):
         async with app.state.runtime.db.transaction() as connection:
             await connection.execute(text("SELECT 1 / 0"))
 
-    for endpoint in (bug, pool_exhausted, connection_lost, sql_error):
+    # traceback 包含程式碼的內容，因此值不可直接寫在會失敗的那一行
+    secrets = {"email": "secret@example.com", "hash": "secret-hash", "value": "secret-value"}
+
+    async def constraint_violated():
+        async with app.state.runtime.db.transaction() as connection:
+            await connection.execute(
+                text("INSERT INTO users (email, password_hash, role) VALUES (:e, :p, 'x')"),
+                {"e": secrets["email"], "p": secrets["hash"]},
+            )
+
+    async def wrong_parameter_type():
+        async with app.state.runtime.db.transaction() as connection:
+            await connection.execute(
+                text("SELECT id FROM users WHERE id = :id"), {"id": secrets["value"]}
+            )
+
+    for endpoint in (
+        bug,
+        pool_exhausted,
+        connection_lost,
+        sql_error,
+        constraint_violated,
+        wrong_parameter_type,
+    ):
         app.get(f"/api/v1/{endpoint.__name__}")(public("測試")(endpoint))
     async with running_api(settings, app) as api:
         yield api
@@ -127,6 +225,26 @@ async def test_unexpected_errors(failing_api, sql, path, error_type, status_code
     expected_event = "unhandled_exception" if status_code == 500 else "database_unavailable"
     assert (failure["event"], failure["level"]) == (expected_event, "error")
     assert (access["event"], access["level"]) == ("http_request", "error")
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/constraint_violated", "[23514] new row for relation"),
+        ("/wrong_parameter_type", "DataError"),
+    ],
+)
+async def test_database_errors_are_logged_without_data(failing_api, sql, path, expected):
+    """PostgreSQL 的 DETAIL 會列出整列資料，包含密碼雜湊；asyncpg 的錯誤則包含參數的值。"""
+    response = await failing_api.client.get(path)
+    assert (response.status_code, error_code(response)) == (500, "internal_error")
+    await failing_api.runtime.logs.flush()
+    saved = await sql.fetchval("SELECT string_agg(service_logs::text, '') FROM service_logs")
+    # 仍須保留足以找出原因的資訊
+    assert expected in saved
+    assert "test_request_handling.py" in saved
+    assert "secret@" not in saved
+    assert "secret-" not in saved
 
 
 async def test_connections_closed_by_the_database_are_replaced(api, sql):

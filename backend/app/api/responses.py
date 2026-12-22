@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.exceptions import HTTPException
 
 from app.core.context import current_context
@@ -62,6 +62,19 @@ def documented_errors(*codes: ErrorCode) -> dict[int | str, dict[str, Any]]:
     }
 
 
+def parse_body[Model: BaseModel](model: type[Model], raw: bytes) -> Model:
+    """解析端點自行讀取的內容。錯誤格式與一般的請求內容相同。
+
+    供必須先處理原始內容、之後才能解析的端點使用，例如金流回呼須先驗證簽章。
+    """
+    try:
+        return model.model_validate_json(raw)
+    except ValidationError as error:
+        raise RequestValidationError(
+            [{**item, "loc": ("body", *item["loc"])} for item in error.errors()]
+        ) from None
+
+
 def install_error_handlers(app: FastAPI) -> None:
     """未預期的例外由 RequestContextMiddleware 處理，才能帶上 request_id 並計入存取日誌。"""
     app.add_exception_handler(AppError, _handle_app_error)
@@ -71,7 +84,9 @@ def install_error_handlers(app: FastAPI) -> None:
 
 async def _handle_app_error(_: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, AppError)
-    return error_response(error.code, message=error.message, details=error.details)
+    return error_response(
+        error.code, message=error.message, details=error.details, headers=error.headers
+    )
 
 
 async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse:

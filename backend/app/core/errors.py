@@ -1,7 +1,8 @@
 """錯誤 code 與共同的錯誤格式（DESIGN.md「錯誤格式」、docs/API.md 第五節）。"""
 
+from collections.abc import Mapping
 from enum import Enum
-from typing import Any
+from typing import Any, Self
 
 
 class ErrorCode(Enum):
@@ -27,6 +28,14 @@ class ErrorCode(Enum):
         self.status = status
         self.message = message
 
+    @classmethod
+    def from_code(cls, code: str) -> Self:
+        """由保存的 code 還原，例如重送的請求須回覆與第一次相同的失敗結果（B17）。"""
+        for member in cls:
+            if member.code == code:
+                return member
+        raise ValueError(f"沒有這個錯誤 code：{code}")
+
 
 class AppError(Exception):
     """業務規則或授權拒絕請求時丟出，由 API 轉為共同的錯誤格式。"""
@@ -37,11 +46,14 @@ class AppError(Exception):
         *,
         message: str | None = None,
         details: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(code.code)
         self.code = code
         self.message = message if message is not None else code.message
         self.details = details if details is not None else {}
+        # 附加於錯誤回應的標頭
+        self.headers = headers
 
 
 def field_error(field: str, message: str) -> AppError:

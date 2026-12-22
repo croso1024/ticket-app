@@ -1,0 +1,42 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-height: 60px;
+  padding: 0 24px;
+  background: #14171f;
+  color: #fff;
+}
+
+.brand {
+  font-size: 17px;
+}
+
+.nav {
+  display: flex;
+  flex-grow: 1;
+  gap: 4px;
+}
+
+.nav a {
+  padding: 11px 12px;
+  color: #c3c9d4;
+  text-decoration: none;
+}
+
+.nav a:hover,
+.nav a[aria-current='page'] {
+  color: #fff;
+}
+
+.nav a[aria-current='page'] {
+  font-weight: 600;
+}
+
+.user {
+  color: #c3c9d4;
+}
+
+.header .logOut {
+  color: #fff;
+}

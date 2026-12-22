@@ -1,0 +1,100 @@
+/** 後端的資料格式，依 docs/API.md「核心資料」。時間皆為 UTC 的 ISO 8601。 */
+
+export type Role = 'admin' | 'user' | 'viewer'
+
+export interface User {
+  id: number
+  email: string
+  role: Role
+}
+
+export type SaleStatus = 'not_published' | 'not_started' | 'on_sale' | 'ended'
+
+export interface Zone {
+  zone_code: string
+  price: number
+}
+
+export interface EventContent {
+  id: number
+  title: string
+  description: string
+  category: string
+  venue: string
+  status: 'draft' | 'published'
+  sale_status: SaleStatus
+  sale_starts_at: string
+  sale_ends_at: string
+  zones: Zone[]
+  version: number
+  created_by: number
+  created_at: string
+}
+
+export interface Event extends EventContent {
+  server_time: string
+}
+
+export type OrderStatus =
+  | 'pending_payment'
+  | 'payment_processing'
+  | 'paid'
+  | 'cancelled'
+  | 'expired'
+
+export type PaymentStatus = 'processing' | 'succeeded' | 'failed' | 'refund_pending' | 'refunded'
+
+export interface OrderItem {
+  seat_id: number
+  zone_code: string
+  row_label: string
+  seat_number: number
+  price: number
+}
+
+/** 列表中的訂單。`server_time` 只在列表的最外層。 */
+export interface OrderContent {
+  id: number
+  event: { id: number; title: string; sale_ends_at: string }
+  user: { id: number; email: string }
+  status: OrderStatus
+  items: OrderItem[]
+  subtotal: number
+  service_fee: number
+  total: number
+  hold_expires_at: string
+  payment: { id: number; status: PaymentStatus } | null
+  created_at: string
+}
+
+export interface Order extends OrderContent {
+  server_time: string
+}
+
+export interface Page<T> {
+  items: T[]
+  next_cursor: string | null
+  server_time: string
+}
+
+export type SeatStatus = 'available' | 'held' | 'sold'
+
+export interface SeatLayout {
+  event_id: number
+  zones: {
+    zone_code: string
+    rows: { row_label: string; seats: { seat_id: number; seat_number: number }[] }[]
+  }[]
+}
+
+export interface SeatState {
+  seat_id: number
+  status: SeatStatus
+  version: number
+}
+
+export interface SeatSnapshot {
+  event_id: number
+  seq: number
+  seats: SeatState[]
+}

@@ -93,7 +93,7 @@
 | `GET /events/{event_id}` | 活動內容 | ✓ | 已發布，或建立者 | 已發布 | ✗ | 200 | | E5、E6、E10 |
 | `PATCH /events/{event_id}` | 修改活動，只需提供要修改的欄位與 `version` | ✓ | 建立者 | ✗ | ✗ | 200 | `version_conflict`、`event_already_published`、`zone_has_seats`、`import_in_progress` | E1、I2 |
 | `DELETE /events/{event_id}` | 刪除活動，連同座位與匯入紀錄 | ✓ | 建立者 | ✗ | ✗ | 204 | `event_has_orders`、`import_in_progress` | E4、I2 |
-| `POST /events/{event_id}/publish` | 發布，內容為 `version` | ✓ | 建立者 | ✗ | ✗ | 200 | `event_has_no_seats`、`import_in_progress`、`version_conflict` | E2、E8、I1 |
+| `POST /events/{event_id}/publish` | 發布，內容為 `version` | ✓ | 建立者 | ✗ | ✗ | 200 | `event_has_no_seats`、`sale_period_ended`、`import_in_progress`、`version_conflict` | E2、E8、E11、I1 |
 | `POST /admin/events/{event_id}/end-sale` | 提前結束售票 | ✓ | ✗ | ✗ | ✗ | 200 | `sale_not_open`（`not_published`） | E3、E9、E10 |
 
 - **列表參數**
@@ -474,11 +474,12 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 405 | `method_not_allowed` | 路徑存在但不支援此方法。框架預設的錯誤也必須使用共同的格式 |
 | 409 | `event_already_published` | 發布後修改區域或售票時間，或匯入座位（E1、E8） |
 | 409 | `zone_has_seats` | 移除已有座位的區域 |
+| 409 | `sale_period_ended` | 發布售票結束時間已過的草稿（E11）。不使用 `sale_not_open`，因為該 `code` 的提示是給購票者看的 |
 | 409 | `job_not_ready` | job 尚未完成就下載錯誤報告；或匯出尚未完成或已失敗時下載報表 |
 | 410 | `export_expired` | 報表已超過保留時間（P5） |
 | 422 | `payment_amount_mismatch` | 金流回呼的金額與付款紀錄不同 |
 
-設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`job_not_ready`、`export_expired`，實作前端時沿用相同樣式。
+設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`，實作前端時沿用相同樣式。
 
 ### 補充的 details
 

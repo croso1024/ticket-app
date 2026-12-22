@@ -1,0 +1,13 @@
+*
+!backend
+!payment-service
+!scripts
+# 測試會核對文件與設定是否一致
+!docs/API.md
+!DESIGN.md
+!compose.yaml
+!.env.example
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.venv

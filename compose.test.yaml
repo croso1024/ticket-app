@@ -1,0 +1,77 @@
+# 測試專用的環境，與開發用的服務、資料庫、volume 完全分開：
+#
+#   docker compose -f compose.test.yaml run --build --rm tests
+#
+# 除了執行測試的容器，也會啟動一整組真正的服務，用來驗證 Gateway、兩個 API 副本與金流服務。
+name: ticket-app-test
+
+services:
+  postgres:
+    extends:
+      file: compose.yaml
+      service: postgres
+    # 資料放在記憶體，每次重新建立容器時清空。只關閉寫入磁碟的保證，鎖與 transaction 的行為不變
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=200"]
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql
+
+  init:
+    extends:
+      file: compose.yaml
+      service: init
+
+  api:
+    extends:
+      file: compose.yaml
+      service: api
+    environment:
+      ALLOWED_ORIGINS: http://localhost:8080
+
+  worker-short:
+    extends:
+      file: compose.yaml
+      service: worker-short
+
+  worker-batch:
+    extends:
+      file: compose.yaml
+      service: worker-batch
+
+  payment-service:
+    extends:
+      file: compose.yaml
+      service: payment-service
+    environment:
+      # 固定為預設值，測試結果不受 .env 影響
+      PAYMENT_FAILURE_RATE: 10
+
+  gateway:
+    extends:
+      file: compose.yaml
+      service: gateway
+    # 不占用主機的 port，可與開發用的服務同時執行
+    ports: !reset []
+
+  tests:
+    build:
+      context: .
+      dockerfile: infra/tests/Dockerfile
+    environment:
+      # 整合測試使用獨立的資料庫，每次執行時重新建立
+      TEST_DATABASE_URL: postgresql://${POSTGRES_USER:-ticket_app}:${POSTGRES_PASSWORD:-ticket_app_dev}@postgres:5432/ticket_app_test
+      # 上方那組服務的位址與資料庫
+      STACK_GATEWAY_URL: http://gateway
+      STACK_PAYMENT_SERVICE_URL: http://payment-service:8000
+      STACK_DATABASE_URL: postgresql://${POSTGRES_USER:-ticket_app}:${POSTGRES_PASSWORD:-ticket_app_dev}@postgres:5432/${POSTGRES_DB:-ticket_app}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      worker-short:
+        condition: service_started
+      worker-batch:
+        condition: service_started

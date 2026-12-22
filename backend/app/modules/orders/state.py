@@ -30,6 +30,20 @@ class LockedOrder:
     is_overdue: bool
 
 
+async def lock_order(
+    connection: AsyncConnection, order_id: int, *, skip_locked: bool = False
+) -> LockedOrder | None:
+    """鎖定訂單後讀取其內容。訂單不存在，或 `skip_locked` 且正由其他人處理時回傳 None。"""
+    result = await connection.scalars(
+        text(f"SELECT id FROM orders WHERE id = :id FOR UPDATE {'SKIP LOCKED' * skip_locked}"),
+        {"id": order_id},
+    )
+    if result.one_or_none() is None:
+        return None
+    [order] = await _read_locked(connection, [order_id])
+    return order
+
+
 async def lock_overdue_orders(
     connection: AsyncConnection, *, user_id: int, event_id: int
 ) -> list[LockedOrder]:

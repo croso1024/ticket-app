@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # A14：以逗號分隔。NoDecode 讓 pydantic-settings 不把內容當成 JSON 解析
     allowed_origins: Annotated[frozenset[str], NoDecode] = frozenset()
 
+    # 背景工作沒有工作可做時，多久檢查一次
+    worker_poll_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0
+
     # 鎖位保留的時間（B1）。修改後只影響新的訂單
     order_hold_seconds: Annotated[int, Field(ge=1, le=86_400)] = 300
 

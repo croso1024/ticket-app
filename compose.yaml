@@ -9,6 +9,7 @@ x-backend-environment: &backend-environment
   PAYMENT_SERVICE_URL: http://payment-service:8000
   PAYMENT_SERVICE_TIMEOUT_SECONDS: ${PAYMENT_SERVICE_TIMEOUT_SECONDS:-5}
   ORDER_HOLD_SECONDS: ${ORDER_HOLD_SECONDS:-300}
+  WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-1}
 
 x-logging: &logging
   driver: json-file

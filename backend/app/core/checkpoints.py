@@ -32,6 +32,10 @@ class Checkpoint(StrEnum):
     ORDER_SEATS_LOCKED = "orders.create.seats_locked"
     # 下單的 transaction 已提交，尚未回應
     ORDER_CREATED = "orders.create.committed"
+    # worker 已列出逾時的訂單，尚未鎖定
+    ORDER_EXPIRY_LISTED = "orders.expire.listed"
+    # worker 已鎖定逾時的訂單，尚未釋放座位
+    ORDER_EXPIRY_LOCKED = "orders.expire.locked"
 
 
 class PauseGate:

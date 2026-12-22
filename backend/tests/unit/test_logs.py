@@ -92,6 +92,39 @@ async def test_database_failure_is_reported_once_and_does_not_raise():
     assert writer.records[-1].payload == {"count": 3}
 
 
+async def test_stuck_write_is_abandoned():
+    logs, _ = make_logs(RecordingWriter(stuck=True), write_timeout=0.01)
+    logs.info("event")
+    async with asyncio.timeout(2):
+        assert await logs.flush() is False
+    assert (logs.buffered, logs.dropped) == (0, 1)
+
+
+async def test_flush_waits_for_the_one_in_progress():
+    """背景正在寫入時緩衝已清空，但資料還沒寫完，此時不可視為完成。"""
+    writer = RecordingWriter()
+    logs, _ = make_logs(writer)
+    started, release = asyncio.Event(), asyncio.Event()
+    write = writer.write
+
+    async def slow_write(records):
+        started.set()
+        await release.wait()
+        await write(records)
+
+    writer.write = slow_write
+    logs.info("event")
+    first = asyncio.create_task(logs.flush())
+    await started.wait()
+    second = asyncio.create_task(logs.flush())
+    await asyncio.sleep(0.01)
+    assert not second.done()
+    release.set()
+    assert await second is True
+    assert len(writer.records) == 1
+    await first
+
+
 async def test_close_does_not_wait_forever_for_a_stuck_database(monkeypatch):
     monkeypatch.setattr("app.core.logs.CLOSE_TIMEOUT_SECONDS", 0.05)
     logs, stream = make_logs(RecordingWriter(stuck=True))

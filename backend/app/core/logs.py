@@ -142,6 +142,7 @@ class ServiceLogger:
         self._database_available = True
         self._wake = asyncio.Event()
         self._stopping = asyncio.Event()
+        self._flushing = asyncio.Lock()
         self._flush_task: asyncio.Task[None] | None = None
 
     @property
@@ -217,7 +218,14 @@ class ServiceLogger:
         await self.flush()
 
     async def flush(self) -> bool:
-        """寫入目前緩衝的日誌。失敗時捨棄該批並回傳 False。"""
+        """寫入目前緩衝的日誌。失敗時捨棄該批並回傳 False。
+
+        同時呼叫時依序執行：返回時，呼叫前已在緩衝的日誌都已處理完畢。
+        """
+        async with self._flushing:
+            return await self._flush_buffer()
+
+    async def _flush_buffer(self) -> bool:
         if self._writer is None:
             return True
         while self._buffer:

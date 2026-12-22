@@ -4,12 +4,13 @@ import argparse
 import asyncio
 import signal
 import sys
+from typing import get_args
 
 from app.core.checkpoints import Checkpoint, checkpoint
 from app.core.config import ConfigError, Settings
 from app.runtime import capture_library_logs, create_runtime
 from app.worker.runner import run_tasks
-from app.worker.tasks import TASKS, WorkerKind
+from app.worker.tasks import WorkerKind, get_tasks
 
 
 async def run(kind: WorkerKind, settings: Settings) -> None:
@@ -20,7 +21,7 @@ async def run(kind: WorkerKind, settings: Settings) -> None:
 
     async with create_runtime(settings, "worker") as runtime:
         capture_library_logs(runtime.logs)
-        tasks = TASKS[kind]
+        tasks = get_tasks(kind, settings)
         runtime.logs.info("worker_ready", kind=kind, tasks=[task.name for task in tasks])
         await checkpoint(Checkpoint.WORKER_STARTED)
         await run_tasks(runtime, tasks, stop)
@@ -28,7 +29,7 @@ async def run(kind: WorkerKind, settings: Settings) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.worker")
-    parser.add_argument("kind", choices=sorted(TASKS))
+    parser.add_argument("kind", choices=get_args(WorkerKind))
     arguments = parser.parse_args()
     try:
         settings = Settings.load()

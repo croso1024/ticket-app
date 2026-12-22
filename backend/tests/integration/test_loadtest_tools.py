@@ -1,4 +1,4 @@
-"""一致性檢查的指令。"""
+"""壓測的準備工具，以及一致性檢查的指令。"""
 
 import json
 import os
@@ -7,7 +7,8 @@ import sys
 
 import pytest
 
-from tests.support.accounts import sign_in
+from app.modules.auth.roles import Role
+from tests.support.accounts import create_user, sign_in
 from tests.support.events import create_published
 from tests.support.orders import let_hold_expire, place_order
 from tests.support.processes import BACKEND_ROOT
@@ -61,3 +62,35 @@ async def test_unfinished_work_fails_only_when_waiting(order, sql, database_url)
     assert (code, result["problems"]) == (1, {})
     assert result["unfinished"] == {"orders": 1, "payments": 0}
     assert check_consistency(database_url)[0] == 0
+
+
+def prepare(database_url: str, output, *arguments: str) -> dict:
+    result = run_tool("loadtest", database_url, "--output", str(output), *arguments)
+    assert result.returncode == 0, result.stderr
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
+async def test_prepared_users_can_order(api, database_url, tmp_path):
+    await create_user(api, email="user@example.com")
+    prepared = prepare(database_url, tmp_path / "input.json", "--users", "3")
+    assert (len(prepared["seat_ids"]), prepared["zones"]) == (10_000, ["A", "B", "C", "D"])
+    assert len(set(prepared["tokens"])) == 3
+    for token in prepared["tokens"]:
+        response = await api.new_client().post(
+            "/orders",
+            json={"event_id": prepared["event_id"], "seat_ids": [prepared["seat_ids"].pop()]},
+            headers={"Idempotency-Key": "key", "Cookie": f"session={token}"},
+        )
+        assert response.status_code == 201, response.text
+
+
+async def test_preparing_again_reuses_the_users(api, sql, database_url, tmp_path):
+    await create_user(api, email="user@example.com")
+    first = prepare(database_url, tmp_path / "input.json", "--users", "2")
+    second = prepare(database_url, tmp_path / "input.json", "--users", "2", "--single-zone")
+    assert second["event_id"] != first["event_id"]
+    assert (len(second["seat_ids"]), second["zones"]) == (10_000, ["A"])
+    # 只有新的憑證有效，角色一律為 User
+    assert await sql.fetchval("SELECT count(*) FROM sessions") == 2
+    roles = await sql.fetch("SELECT role FROM users WHERE email LIKE 'loadtest-%'")
+    assert [row["role"] for row in roles] == [Role.USER.value] * 2

@@ -1,0 +1,79 @@
+# 系統架構
+
+> 狀態：元件職責已定；各元件的選型、資料模型與狀態機尚未決定。
+
+## 元件與資料流
+
+```mermaid
+flowchart TB
+    Browser["Web UI<br/>搶票 / 監控後台"]
+    Gateway["Gateway<br/>統一入口、分流"]
+    API["API Service x N<br/>FastAPI"]
+    Worker["Workers<br/>背景工作"]
+    Payment["Mock Payment<br/>模擬金流"]
+    Broker["Broker / Cache"]
+    DB[("Database<br/>唯一真實來源")]
+
+    Browser -->|HTTP / 即時連線| Gateway
+    Gateway --> API
+    API -->|交易| DB
+    API <-->|廣播、快取| Broker
+    API -->|建立付款| Payment
+    Payment -->|付款結果回呼| Gateway
+    Worker -->|匯入、逾時釋放、指標| DB
+    Worker -->|發送事件| Broker
+```
+
+## 元件職責
+
+| 元件 | 職責 | 故障時的影響 |
+|---|---|---|
+| Web UI | 即時座位圖、購票流程、監控與管理頁 | 不影響資料正確性 |
+| Gateway | 統一入口、分流到多個 API 副本、產生 `request_id` | 無法使用服務，資料不受影響 |
+| API Service | 驗證、授權、業務規則、交易、維持即時連線 | 其他副本接手 |
+| Database | 訂單、座位、額度、job、日誌、指標 | 停止交易 |
+| Broker / Cache | 跨副本廣播、短期快取 | 畫面延遲或過時，**不可賣錯票** |
+| Workers | 匯入、逾時釋放、事件發送、指標聚合、告警 | 工作延後，重啟後接續 |
+| Mock Payment | 獨立服務，以非同步回呼通知結果，可模擬延遲、重複與失敗 | 訂單停留在待付款，最後逾時 |
+
+另有一次性的初始化程序，負責建立資料表與三種角色的測試帳號。
+
+## 架構原則
+
+1. **正確性只依賴 Database。** Broker 的資料全部遺失時，系統仍須正確。
+2. **API Service 不保存狀態**，任何請求都可由任何副本處理。
+3. **背景工作可重複執行**，中途被終止後能由其他 worker 接手。
+4. **狀態變更與待發送事件在同一個 transaction 寫入**，避免資料已改但通知遺失。
+
+## 從第一天就要保留的擴充點
+
+以下項目事後補上的成本很高，最小可用版也必須具備：
+
+| 擴充點 | 讓哪些功能可以之後擴充 |
+|---|---|
+| 事件帶有同一活動內遞增的序號 | 漏事件偵測、更細緻的即時座位圖 |
+| `request_id` 貫穿 API、worker 與金流服務 | 跨服務日誌查詢、完整的日誌平台 |
+| 延遲以可合併的分佈保存，而非只存 p95 | 多副本聚合、不同時間窗口的圖表 |
+| 端點以宣告方式標示授權規則 | 自動化授權矩陣測試、新增角色 |
+| 告警規則與指標收集分離 | 新增告警規則 |
+| 配位邏輯集中在單一位置 | 連號座位等配位策略 |
+| 金流透過單一介面呼叫 | 替換為其他金流服務 |
+
+## 資料夾對應
+
+| 資料夾 | 內容 |
+|---|---|
+| `backend/app/api` | HTTP 與即時連線的入口、共用的 middleware 與錯誤格式 |
+| `backend/app/core` | 設定、資料庫連線、日誌等共用基礎 |
+| `backend/app/modules` | 依業務領域劃分的模組 |
+| `backend/app/worker` | 背景工作的進入點與排程，業務邏輯仍放在各模組 |
+| `backend/migrations` | 資料庫 schema 變更 |
+| `backend/tests` | `unit`、`integration`、`concurrency` 三類測試 |
+| `payment-service` | 模擬金流服務，獨立部署 |
+| `frontend` | 操作介面 |
+| `infra/gateway` | Gateway 設定 |
+| `loadtest` | 壓測腳本與一致性檢查 |
+| `sample-data` | 座位匯入範例檔 |
+| `scripts` | 開發與測試用的輔助腳本 |
+
+API 與 worker 共用 `backend` 的程式碼與映像檔，以不同的啟動指令執行，避免業務規則寫兩份。

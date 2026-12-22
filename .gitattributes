@@ -1,0 +1,6 @@
+# Windows 與 Mac 共同開發，統一使用 LF，避免 CRLF 讓 container 內的 shell script 無法執行
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.xlsx binary

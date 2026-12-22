@@ -34,9 +34,17 @@ describe.skipIf(!GATEWAY_URL)('Gateway', () => {
     expect(response.headers.get('Cache-Control')).toContain('immutable')
   })
 
+  test('不支援部分下載，因此不會產生預設的錯誤頁面', async () => {
+    const html = await (await get('/')).text()
+    const [script] = /\/assets\/[^"]+\.js/.exec(html) ?? []
+    const response = await fetch(GATEWAY_URL + script, { headers: { Range: 'bytes=999999999-' } })
+    expect(response.status).toBe(200)
+  })
+
   test.each([
     '/eventsx',
     '/index.html',
+    '/assets/',
     '/assets/missing.js',
     '/mockServiceWorker.js',
     '/api/v1',

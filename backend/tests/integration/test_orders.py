@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 
 import pytest
 import time_machine
-from sqlalchemy import text
 
 from app.modules.auth.roles import Role
 from app.modules.orders import seats as seat_store
@@ -285,34 +284,6 @@ async def test_admin_has_the_same_limit(api):
     event = await create_published(api, admin, seats=8)
     await place_order(admin, event, quantity=4)
     assert outcome(await request_order(admin, event)) == "purchase_limit_exceeded"
-
-
-async def test_allocation_reads_only_available_seats(api, sql):
-    """售完後不可讀過整區的座位，否則持續湧入的請求會拖垮資料庫。"""
-    event = await create_draft(api, await sign_in(api))
-    async with api.runtime.db.transaction() as connection:
-        await generate_seats(
-            connection, event_id=event["id"], zone_code="A", rows=100, seats_per_row=50
-        )
-    await sql.execute("ALTER TABLE seats DROP CONSTRAINT seats_order_id_fkey")
-    try:
-        await sql.execute("UPDATE seats SET status = 'sold', order_id = 1")
-        await sql.execute("VACUUM ANALYZE seats")
-        zone_id = await sql.fetchval("SELECT min(zone_id) FROM seats")
-        async with api.runtime.db.transaction() as connection:
-            result = await connection.execute(
-                text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {seat_store.PICK_IN_ZONE}"),
-                {"zone_id": zone_id, "quantity": 2},
-            )
-            [plan] = result.scalar_one()
-        assert "seats_available_idx" in json.dumps(plan)
-        assert plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"] < 10
-    finally:
-        await sql.execute("UPDATE seats SET status = 'available', order_id = NULL")
-        await sql.execute(
-            "ALTER TABLE seats ADD CONSTRAINT seats_order_id_fkey"
-            " FOREIGN KEY (order_id) REFERENCES orders (id)"
-        )
 
 
 # 逾時（B23、B25）

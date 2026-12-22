@@ -37,20 +37,23 @@ class SeatsInZone:
 Candidates = SpecifiedSeats | SeatsInZone
 
 
+FIND_SPECIFIED = """
+    SELECT seats.id, seats.event_id, event_zones.price
+    FROM seats JOIN event_zones ON event_zones.id = seats.zone_id
+    WHERE seats.id = ANY(CAST(:seat_ids AS bigint[]))
+"""
+
+
 async def find_candidates(
     connection: AsyncConnection, event_id: int, selection: SeatSelection | ZoneSelection
 ) -> Candidates:
     """確認座位或區域屬於此活動，並取得票價。不鎖定，也不檢查是否可購買。"""
     if isinstance(selection, SeatSelection):
         result = await connection.execute(
-            text("""
-                SELECT seats.id, event_zones.price
-                FROM seats JOIN event_zones ON event_zones.id = seats.zone_id
-                WHERE seats.id = ANY(CAST(:seat_ids AS bigint[])) AND seats.event_id = :event_id
-            """),
-            {"seat_ids": list(selection.seat_ids), "event_id": event_id},
+            text(FIND_SPECIFIED), {"seat_ids": list(selection.seat_ids)}
         )
-        prices = {row.id: row.price for row in result}
+        # 不在 SQL 篩選活動：統計資料過舊時，PostgreSQL 會改為讀過該活動的所有座位
+        prices = {row.id: row.price for row in result if row.event_id == event_id}
         if len(prices) != selection.quantity:
             raise field_error("seat_ids", "包含不屬於此活動的座位")
         return SpecifiedSeats(prices)
@@ -73,11 +76,13 @@ _PICK_SPECIFIED = """
     ORDER BY id
     FOR UPDATE SKIP LOCKED
 """
-# 條件必須與部分索引 seats_available_idx 一致，售完後才不需讀過整區的座位
+# 條件與排序必須與部分索引 seats_available_idx 一致，售完後才不需讀過整區的座位。
+# 依 id 排序時，主鍵也能提供相同的順序。開賣後統計資料尚未更新，PostgreSQL 仍以為大部分座位可購買，
+# 會選用主鍵而讀過所有已售出的座位；依 id + 0 排序則只有此索引適用
 PICK_IN_ZONE = """
     SELECT id FROM seats
     WHERE zone_id = :zone_id AND status = 'available'
-    ORDER BY id LIMIT :quantity
+    ORDER BY id + 0 LIMIT :quantity
     FOR UPDATE SKIP LOCKED
 """
 

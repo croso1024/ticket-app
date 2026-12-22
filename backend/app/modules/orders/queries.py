@@ -86,33 +86,50 @@ async def list_orders(
 ) -> OrderList:
     """由新到舊。`user_id` 為 None 時不限使用者，只供 Admin 使用。"""
     filters = {"user_id": user_id, "event_id": event_id, "statuses": sorted(set(statuses))}
-    conditions: list[str] = []
-    parameters: dict[str, Any] = {"limit": limit + 1}
-    if user_id is not None:
-        conditions.append("orders.user_id = :user_id")
-        parameters["user_id"] = user_id
-    if event_id is not None:
-        conditions.append("orders.event_id = :event_id")
-        parameters["event_id"] = event_id
-    if statuses:
-        conditions.append(f"{_STATUS} = ANY(CAST(:statuses AS text[]))")
-        parameters["statuses"] = filters["statuses"]
-    if cursor is not None:
-        conditions.append("orders.id < :before_id")
-        parameters["before_id"] = _last_id(decode_cursor(cursor, filters))
-    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-
+    query, parameters = build_list_query(
+        user_id=user_id,
+        event_id=event_id,
+        statuses=filters["statuses"],
+        # 多讀一筆，用來判斷是否還有下一頁
+        limit=limit + 1,
+        before_id=_last_id(decode_cursor(cursor, filters)) if cursor is not None else None,
+    )
     async with db.autocommit() as connection:
-        result = await connection.execute(
-            text(f"{_SELECT_ORDERS} {where} ORDER BY orders.id DESC LIMIT :limit"), parameters
-        )
+        result = await connection.execute(text(query), parameters)
         orders = [OrderContent.model_validate(dict(row)) for row in result.mappings()]
         server_time = await connection.scalar(text("SELECT clock_timestamp()"))
-    # 多讀一筆，用來判斷是否還有下一頁
     has_more = len(orders) > limit
     orders = orders[:limit]
     next_cursor = encode_cursor([orders[-1].id], filters) if has_more else None
     return OrderList(items=orders, next_cursor=next_cursor, server_time=server_time)
+
+
+def build_list_query(
+    *,
+    user_id: int | None,
+    event_id: int | None,
+    statuses: Sequence[OrderStatus],
+    limit: int,
+    before_id: int | None,
+) -> tuple[str, dict[str, Any]]:
+    conditions: list[str] = []
+    parameters: dict[str, Any] = {"limit": limit}
+    if user_id is not None:
+        conditions.append("orders.user_id = :user_id")
+        parameters["user_id"] = user_id
+    if event_id is not None:
+        # 已指定使用者時，不可由活動的索引尋找，理由見 state.LOCK_OVERDUE
+        column = "orders.event_id" if user_id is None else "orders.event_id + 0"
+        conditions.append(f"{column} = :event_id")
+        parameters["event_id"] = event_id
+    if statuses:
+        conditions.append(f"{_STATUS} = ANY(CAST(:statuses AS text[]))")
+        parameters["statuses"] = list(statuses)
+    if before_id is not None:
+        conditions.append("orders.id < :before_id")
+        parameters["before_id"] = before_id
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    return f"{_SELECT_ORDERS} {where} ORDER BY orders.id DESC LIMIT :limit", parameters
 
 
 def _last_id(position: list[Any]) -> int:

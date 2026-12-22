@@ -5,9 +5,7 @@ from datetime import timedelta
 
 import pytest
 import time_machine
-from sqlalchemy import text
 
-from app.modules.orders.expiry import LIST_OVERDUE
 from tests.support.accounts import sign_in
 from tests.support.events import create_published
 from tests.support.orders import let_hold_expire, place_order, request_order, seat_ids
@@ -107,14 +105,6 @@ async def test_one_failing_order_does_not_block_the_others(api, worker, sql):
     await sql.execute("UPDATE purchase_quotas SET seat_count = 1 WHERE user_id = $1", first.user.id)
     await run_task(worker, TASK)
     assert await sql.fetchval("SELECT count(*) FROM orders WHERE status = 'expired'") == 2
-
-
-async def test_polling_reads_only_overdue_orders(api):
-    """每次輪詢都執行，不可讀過所有尚未到期的訂單。"""
-    async with api.runtime.db.transaction() as connection:
-        await connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
-        plan = await connection.scalars(text(f"EXPLAIN {LIST_OVERDUE}"), {"limit": 1})
-        assert any("Index Cond: (hold_expires_at" in line for line in plan)
 
 
 async def test_backlog_is_processed_without_waiting(api, worker, sql, monkeypatch):

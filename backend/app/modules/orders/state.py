@@ -44,19 +44,26 @@ async def lock_order(
     return order
 
 
+# 每次下單都會執行，必須由使用者的索引尋找：一個人的訂單不多，同一活動的訂單則有上萬筆。
+# 開賣後統計資料尚未更新時，PostgreSQL 會誤以為其他索引更快，因此讓其他條件無法使用索引：
+# - event_id + 0：不使用 orders_event_id_idx
+# - 以排除的方式表示 _ACTIVE：不符合部分索引 orders_hold_expires_at_idx 的條件
+LOCK_OVERDUE = """
+    SELECT id FROM orders
+    WHERE user_id = :user_id AND event_id + 0 = :event_id
+      AND status NOT IN ('paid', 'cancelled', 'expired')
+      AND hold_expires_at <= clock_timestamp()
+    ORDER BY id
+    FOR UPDATE
+"""
+
+
 async def lock_overdue_orders(
     connection: AsyncConnection, *, user_id: int, event_id: int
 ) -> list[LockedOrder]:
     """鎖定此使用者在此活動已過期限的訂單。依編號順序鎖定，避免與同一人的其他請求互相等待。"""
     result = await connection.scalars(
-        text(f"""
-            SELECT id FROM orders
-            WHERE user_id = :user_id AND event_id = :event_id
-              AND status IN {_ACTIVE} AND hold_expires_at <= clock_timestamp()
-            ORDER BY id
-            FOR UPDATE
-        """),
-        {"user_id": user_id, "event_id": event_id},
+        text(LOCK_OVERDUE), {"user_id": user_id, "event_id": event_id}
     )
     order_ids = result.all()
     return await _read_locked(connection, order_ids) if order_ids else []

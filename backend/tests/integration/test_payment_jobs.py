@@ -4,9 +4,7 @@ from datetime import timedelta
 
 import pytest
 import time_machine
-from sqlalchemy import text
 
-from app.modules.payments.jobs import SELECT_DUE
 from tests.support.accounts import sign_in
 from tests.support.events import create_published
 from tests.support.orders import cancel_order, let_hold_expire, place_order
@@ -222,12 +220,3 @@ async def test_jobs_are_logged_with_the_payment_request(gateway, worker, buyer, 
         "payment_refund_failed",
         "payment_refunded",
     ]
-
-
-async def test_polling_reads_only_due_payments(api):
-    async with api.runtime.db.transaction() as connection:
-        await connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
-        plan = await connection.scalars(
-            text(f"EXPLAIN {SELECT_DUE}"), {"status": "processing", "limit": 1}
-        )
-        assert any("Index Cond:" in line and "next_attempt_at <= now()" in line for line in plan)

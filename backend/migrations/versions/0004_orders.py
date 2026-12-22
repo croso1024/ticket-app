@@ -61,9 +61,10 @@ def upgrade() -> None:
         ALTER TABLE seats ADD CONSTRAINT seats_order_id_fkey
             FOREIGN KEY (order_id) REFERENCES orders (id)
     """)
-    # 配位只讀取可購買的座位，售完後不需讀過已售出的座位
+    # 配位只讀取可購買的座位，售完後不需讀過已售出的座位。使用 id + 0 而不是 id 的理由見
+    # app/modules/orders/seats.py 的 PICK_IN_ZONE
     op.execute("""
-        CREATE INDEX seats_available_idx ON seats (zone_id, id) WHERE status = 'available'
+        CREATE INDEX seats_available_idx ON seats (zone_id, (id + 0)) WHERE status = 'available'
     """)
 
     op.execute("""

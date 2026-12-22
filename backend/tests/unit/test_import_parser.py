@@ -114,6 +114,11 @@ def test_invalid_json_elements(element, reason):
     assert errors(f"[{element}]", "json") == [(1, reason)]
 
 
+def test_unknown_json_keys_are_ignored():
+    element = '{"zone_code": "A", "row_label": "R1", "seat_number": 1, " ": "x", "note": [1]}'
+    assert len(parse(f"[{element}]", "json").seats) == 1
+
+
 def test_every_duplicated_row_is_an_error():
     """I9：包含第一次出現的列。01 與 1 是相同的座位。"""
     parsed = parse(csv_file("A,R1,1", "A,R1,2", "A,R1,01", "A,R1,1", "Z,R1,1", "Z,R1,1"))
@@ -147,6 +152,9 @@ def test_every_duplicated_row_is_an_error():
         HEADER.encode() + b'A,"R1,1\nA,R1,2\n',
         HEADER.encode() + b"," * (MAX_RECORD_LENGTH + 1),
         json_file(("A", "R1", 1)),
+        # 引號內可以換行，因此每一行都很短時，一筆仍可能很長
+        b"zone_code,row_label,seat_number," + b'"\n",' * MAX_RECORD_LENGTH + b"x\nA,R1,1\n",
+        HEADER.encode() + b"A,R1,1," + b'"\n",' * MAX_RECORD_LENGTH + b"x\n",
     ],
 )
 def test_unreadable_csv(content):

@@ -19,7 +19,8 @@ from app.modules.seat_import.models import ErrorReason, FileFormat
 COLUMNS = ("zone_code", "row_label", "seat_number")
 MAX_ROWS = 100_000
 MAX_TEXT_LENGTH = 20
-# CSV 的一行或 JSON 的一個元素。沒有上限時，20MB 的惡意內容解析後會超過記憶體上限
+# CSV 的一筆（引號內可換行，因此可能跨越多行）或 JSON 的一個元素。沒有上限時，20MB 的惡意內容
+# 解析後會超過記憶體上限
 MAX_RECORD_LENGTH = 10_000
 # 每處理多少列，更新一次進度並檢查是否應停止
 PROGRESS_INTERVAL = 1_000
@@ -113,7 +114,7 @@ def parse_file(
     return ParsedFile(total_rows, seats, errors)
 
 
-def _check_row(row: int, record: Mapping[str, Any], known_zones: frozenset[str]) -> SeatRow:
+def _check_row(row: int, record: Mapping[Any, Any], known_zones: frozenset[str]) -> SeatRow:
     missing = [name for name in COLUMNS if _is_missing(record.get(name))]
     if missing:
         raise _RowProblem("missing_field", f"缺少 {'、'.join(missing)}")
@@ -182,25 +183,28 @@ class _CsvText(str):
     """CSV 的值。數字也是文字，須與 JSON 的文字區分。"""
 
 
-# 不可能是標題，因為標題會移除前後的空白
-_EXTRA_CELLS = " "
+# 代表該列的欄位數比標題列多。不使用文字，否則可能與檔案中的欄位名稱相同
+_EXTRA_CELLS = object()
 
 
-def _read_csv(content: bytes) -> Iterator[tuple[int, Mapping[str, Any]]]:
+def _read_csv(content: bytes) -> Iterator[tuple[int, Mapping[Any, Any]]]:
     """列號為檔案中的行號，標題是第 1 行（I12）。引號內可以換行，此時為該列開始的行號。"""
     # strict：引號沒有結尾時視為錯誤，否則之後的所有內容會成為同一個欄位
-    reader = csv.reader(_read_lines(content), strict=True)
+    lines = _CsvLines(content)
+    reader = csv.reader(lines, strict=True)
     try:
         header = [name.strip() for name in next(reader, [])]
+        lines.start_record()
         if any(header.count(name) != 1 for name in COLUMNS):
             raise InvalidFileError("第一列必須是標題列，並包含所有欄位")
         previous_line = reader.line_num
         for cells in reader:
+            lines.start_record()
             row, previous_line = previous_line + 1, reader.line_num
             # 空白行
             if not cells or (len(cells) == 1 and not cells[0].strip()):
                 continue
-            record: dict[str, Any] = dict(zip(header, map(_CsvText, cells), strict=False))
+            record: dict[Any, Any] = dict(zip(header, map(_CsvText, cells), strict=False))
             if len(cells) > len(header):
                 record[_EXTRA_CELLS] = True
             yield row, record
@@ -208,16 +212,31 @@ def _read_csv(content: bytes) -> Iterator[tuple[int, Mapping[str, Any]]]:
         raise InvalidFileError(f"CSV 格式錯誤：{error}") from None
 
 
-def _read_lines(content: bytes) -> Iterator[str]:
-    # newline=""：保留原本的換行字元，由 csv 處理
-    lines = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig", newline="")
-    try:
-        while line := lines.readline(MAX_RECORD_LENGTH + 1):
-            if len(line) > MAX_RECORD_LENGTH:
-                raise InvalidFileError(f"一行超過 {MAX_RECORD_LENGTH} 個字元")
-            yield line
-    except UnicodeDecodeError:
-        raise InvalidFileError("不是 UTF-8") from None
+class _CsvLines:
+    """逐行讀取，並限制目前這一筆的總長度。csv 只在需要時才讀取下一行。"""
+
+    def __init__(self, content: bytes) -> None:
+        # newline=""：保留原本的換行字元，由 csv 處理
+        self._lines = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig", newline="")
+        self._record_length = 0
+
+    def start_record(self) -> None:
+        self._record_length = 0
+
+    def __iter__(self) -> Iterator[str]:
+        return self
+
+    def __next__(self) -> str:
+        try:
+            line = self._lines.readline(MAX_RECORD_LENGTH + 1)
+        except UnicodeDecodeError:
+            raise InvalidFileError("不是 UTF-8") from None
+        if not line:
+            raise StopIteration
+        self._record_length += len(line)
+        if self._record_length > MAX_RECORD_LENGTH:
+            raise InvalidFileError(f"一筆資料超過 {MAX_RECORD_LENGTH} 個字元")
+        return line
 
 
 # JSON

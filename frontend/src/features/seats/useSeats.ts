@@ -6,7 +6,7 @@ import type { EventContent, SeatLayout } from '@/api/types'
 import { revalidateSession } from '@/features/auth/session'
 import { refreshOrders } from '@/features/orders/queries'
 
-import { SeatSync, type SeatStates, type SyncStatus } from './sync/seatSync'
+import { RESYNC_MAX_DELAY_MS, SeatSync, type SeatStates, type SyncStatus } from './sync/seatSync'
 import { connectWebSocket } from './sync/webSocketStream'
 
 export interface SeatName {
@@ -80,7 +80,8 @@ function useSeatSync(eventId: number, isEnabled: boolean) {
   return useSyncExternalStore(sync.subscribe, sync.getState)
 }
 
-const RESYNC_NOTICE_DELAY_MS = 400
+/** 必須長於收到 `resync` 後隨機等待的時間，否則正常的重新同步也會顯示。 */
+const RESYNC_NOTICE_DELAY_MS = RESYNC_MAX_DELAY_MS + 500
 
 /** 重新同步通常很快完成，持續一段時間才顯示，避免提示閃爍。 */
 function useSettledStatus(status: SyncStatus): SyncStatus {

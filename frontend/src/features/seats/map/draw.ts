@@ -133,7 +133,7 @@ function outline(
   ctx.stroke()
 }
 
-/** 排與欄的標題固定在左側與上方，捲動時仍可看見。 */
+/** 排的標題緊鄰座位，欄的標題在上方。捲動時固定在邊緣，仍可看見。 */
 function drawLabels(
   ctx: CanvasRenderingContext2D,
   { grid, size, viewport, hovered }: MapView,
@@ -146,7 +146,7 @@ function drawLabels(
   ctx.font = FONT
   ctx.textBaseline = 'middle'
 
-  const labelX = ROW_LABEL_WIDTH - 10
+  const labelX = Math.max(ROW_LABEL_WIDTH, origin.left) - 10
   ctx.textAlign = 'right'
   for (let row = origin.firstRow; row < origin.lastRow; row++) {
     const y = origin.top + (row + 0.5) * pitch

@@ -100,11 +100,17 @@
 }
 
 .map {
+  position: relative;
   overflow: hidden;
 }
 
+/* 覆蓋在標題與圖例上，不佔版面。座位圖若因提示出現而移動，使用者可能點到別的座位 */
 .banner {
-  padding: 12px 18px;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  padding: 14px 18px;
+  pointer-events: none;
   background: #ffe9c7;
   color: #5c3700;
   font-weight: 500;

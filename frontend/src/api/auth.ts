@@ -6,7 +6,7 @@ export interface Credentials {
   password: string
 }
 
-export const getMe = (signal?: AbortSignal) => request<User>('GET', '/auth/me', { signal })
+export const getMe = () => request<User>('GET', '/auth/me')
 export const logIn = (body: Credentials) => request<User>('POST', '/auth/login', { body })
 export const register = (body: Credentials) => request<User>('POST', '/auth/register', { body })
 export const logOut = () => request<undefined>('POST', '/auth/logout')

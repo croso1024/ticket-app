@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, test, vi } from 'vitest'
 
@@ -121,6 +121,18 @@ test('系統錯誤附上完整的 request_id', async () => {
   const { user } = renderApp('/login')
   await submit(user, 'user@example.com', 'user-password')
   expect(await screen.findByText(/^編號：[0-9a-f]{32}$/)).toBeInTheDocument()
+})
+
+test('重新確認登入狀態的期間切換頁面，不會遺失結果', async () => {
+  auth.current = MOCK_USERS.viewer
+  const { queryClient } = renderApp('/events')
+  await screen.findByText('viewer@example.com')
+  const recheck = queryClient.refetchQueries({ queryKey: sessionQuery.queryKey })
+  auth.current = MOCK_USERS.admin
+  // 所有使用登入狀態的元件都卸載，且請求尚未完成
+  cleanup()
+  await recheck
+  expect(queryClient.getQueryData(sessionQuery.queryKey)?.role).toBe('admin')
 })
 
 test.each([

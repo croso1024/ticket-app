@@ -17,8 +17,9 @@ const SESSION_KEY = ['session'] as const
 /** 登入憑證是 HttpOnly cookie，JavaScript 讀不到，因此由後端判斷是否已登入。未登入時為 `null`。 */
 export const sessionQuery = queryOptions({
   queryKey: SESSION_KEY,
-  queryFn: async ({ signal, client }): Promise<User | null> => {
-    const user = await getUser(signal)
+  // 不使用 signal：使用後，切換頁面時會隨著元件卸載而取消，並還原成較舊的登入狀態
+  queryFn: async ({ client }): Promise<User | null> => {
+    const user = await getUser()
     // 使用者可能在另一個分頁登出或切換帳號，前一位使用者的資料不可留給下一位
     if (user?.id !== client.getQueryData<User | null>(SESSION_KEY)?.id) {
       client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== SESSION_KEY[0] })
@@ -30,9 +31,9 @@ export const sessionQuery = queryOptions({
   refetchOnWindowFocus: 'always',
 })
 
-async function getUser(signal: AbortSignal): Promise<User | null> {
+async function getUser(): Promise<User | null> {
   try {
-    return await getMe(signal)
+    return await getMe()
   } catch (error) {
     if (hasCode(error, 'unauthenticated')) return null
     throw error

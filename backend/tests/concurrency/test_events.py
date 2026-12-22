@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from app.core.checkpoints import Checkpoint, pause_at
+from app.modules.events.service import lock_event
 from app.tools.seats import SeatGenerationError, generate_seats
 from tests.support.accounts import sign_in
 from tests.support.api import error_code, warm_up
@@ -86,6 +87,18 @@ async def test_time_spent_waiting_for_the_lock_counts(api, sql):
         await sql.execute("UPDATE events SET sale_ends_at = clock_timestamp()")
     response = await publishing
     assert (response.status_code, error_code(response)) == (409, "sale_period_ended")
+
+
+async def test_locked_event_does_not_block_foreign_key_checks(api, sql):
+    """鎖定活動時仍可新增參照它的資料，否則修改活動等操作會擋住同一活動的所有下單。"""
+    draft = await create_draft(api, await sign_in(api))
+    async with api.runtime.db.transaction() as connection:
+        await lock_event(connection, draft["id"])
+        await sql.execute("SET lock_timeout = '2s'")
+        await sql.execute(
+            "INSERT INTO event_zones (event_id, zone_code, price) VALUES ($1, 'NEW', 0)",
+            draft["id"],
+        )
 
 
 async def test_killed_after_commit_and_before_response(api, sql, database_url):

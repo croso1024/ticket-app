@@ -11,7 +11,7 @@
 - **未驗證**：
   - 尚未在 Windows 上啟動。
   - 尚未進行壓測，也沒有測試長時間執行與記憶體達到上限時的行為。
-  - 金流回呼、訂單與 WebSocket 的端點尚未實作。金流服務送出的回呼目前會得到 404。
+  - WebSocket 的端點尚未實作。
 - **期限**：**2026-12-24 上午 10:00 前交付**（使用者告知，題目原文沒有寫）。以 AI Agent 輔助開發。
 
 ## 開工前的設計
@@ -80,22 +80,18 @@
 
 ### 後續項目須補上的內容
 
-第 1～3 項只建立當下需要的資料表，因此留下以下項目，由各項工作補上：
+前面的工作只實作當下需要的部分，因此留下以下項目，由各項工作補上：
 
-**第 4 項：訂票核心**
+**新增背景工作時**
 
-| 項目 | 內容 |
-|---|---|
-| `seats.order_id` 的外鍵 | 目前為沒有外鍵的 `bigint`。建立 `orders` 後補上 `REFERENCES orders (id)`。「`available` 時沒有訂單，其他狀態必須有訂單」的限制已經存在 |
-| `orders.event_id` 的外鍵 | 不使用 `ON DELETE CASCADE`，才能阻止刪除有訂單的活動（E4）。`event_zones` 與 `seats` 會隨活動一起刪除 |
-| 配位使用的索引 | `seats` 目前有唯一限制（區域、排、號）與 `event_id` 的索引，沒有包含 `status` 的索引 |
-| `PAYMENT_CALLBACK_SECRET` | 目前只提供給金流服務。須加入 `Settings` 與 `compose.yaml` 的 `api` 環境變數，兩邊使用相同的預設值 |
-| 回呼端點 | `POST /payments/callback` 以 `@public(...)` 宣告，已列在 `docs/API.md` 的不需登入清單。先以 `await request.body()` 的原始內容驗證簽章，再以 `parse_body` 解析。沒有驗證簽章時，授權測試會失敗 |
-| 保存業務失敗（B17） | 在 `db.transaction()` 內以 `connection.begin_nested()` 執行可能失敗的步驟，於區塊外接住 `AppError` 並保存結果，離開 transaction 後再丟出。重送時以 `ErrorCode.from_code` 還原，並以 `AppError(headers=...)` 加上 `Idempotency-Replayed` |
-| 背景工作 | 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記，輪詢間隔加入 `Settings`。處理每筆工作時以 `bind_context(RequestContext(request_id=...))` 包住，失敗的日誌才會帶上該筆工作的編號（M13） |
-| 金流的替身 | 測試的 `payment_service_url` 刻意無法連線。需要時以 `dataclasses.replace(app.state.runtime, payments=...)` 替換 |
-| 檢查點 | 在 `backend/app/core/checkpoints.py` 的 `Checkpoint` 新增名稱，並在程式的對應位置呼叫 |
-| 日誌中的輸入值 | `format_exception` 只省略資料庫錯誤的內容。在 worker 或端點內自行以 pydantic 驗證而失敗時，訊息包含輸入值，會寫入日誌。目前的端點不會發生；自行驗證資料之前，須先在 `backend/app/core/logs.py` 的 `_describe` 改為只保留欄位與錯誤類型 |
+- 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記。領取一批後以 `process_each` 處理：每筆的日誌帶有各自的請求編號，一筆失敗不影響其他筆。
+- 輪詢的查詢不可使用 `clock_timestamp()` 篩選：PostgreSQL 無法用它搜尋索引，每次都要讀過所有資料。單獨執行的查詢使用 `now()`。
+- 測試以 `backend/tests/support/worker.py` 的 `run_task` 執行一次指定的工作。
+
+**第 5 項：試跑**
+
+- 一致性檢查的內容已在 `backend/app/tools/consistency.py`，併發測試每次結束時都會執行。只需加上指令列的進入點。
+- 目前沒有查詢座位編號的 API。壓測腳本需要指定座位時，可由資料庫取得編號，或等第 7 項的座位配置端點。
 
 **第 6 項：座位匯入**
 

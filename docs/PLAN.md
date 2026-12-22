@@ -7,9 +7,9 @@
 - **已完成**：開工前的設計、模擬金流服務，以及工作項目第 1～3 項（專案骨架、帳號與權限、活動最小版）。啟動方式、測試指令與測試帳號見 `README.md`。
 - **分支**：第 1～3 項在 `feat/platform-foundation`，尚未合併到 `main`。
 - **下一步**：第 4 項「訂票核心」。開始前先看[後續項目須補上的內容](#後續項目須補上的內容)。
-- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。
+- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。以上在 Linux（amd64）與 Mac（arm64，OrbStack）皆已執行。
 - **未驗證**：
-  - 只在 Linux（amd64）的雲端容器執行過，尚未在 Windows 與 Mac 上啟動。
+  - 尚未在 Windows 上啟動。
   - 尚未進行壓測，也沒有測試長時間執行與記憶體達到上限時的行為。
   - 金流回呼、訂單與 WebSocket 的端點尚未實作。金流服務送出的回呼目前會得到 404。
 - **期限**：**2026-12-24 上午 10:00 前交付**（使用者告知，題目原文沒有寫）。以 AI Agent 輔助開發。
@@ -80,6 +80,7 @@
 | 背景工作 | 在 `backend/app/worker/tasks.py` 的 `get_tasks` 登記，輪詢間隔加入 `Settings`。處理每筆工作時以 `bind_context(RequestContext(request_id=...))` 包住，失敗的日誌才會帶上該筆工作的編號（M13） |
 | 金流的替身 | 測試的 `payment_service_url` 刻意無法連線。需要時以 `dataclasses.replace(app.state.runtime, payments=...)` 替換 |
 | 檢查點 | 在 `backend/app/core/checkpoints.py` 的 `Checkpoint` 新增名稱，並在程式的對應位置呼叫 |
+| 日誌中的輸入值 | `format_exception` 只省略資料庫錯誤的內容。在 worker 或端點內自行以 pydantic 驗證而失敗時，訊息包含輸入值，會寫入日誌。目前的端點不會發生；自行驗證資料之前，須先在 `backend/app/core/logs.py` 的 `_describe` 改為只保留欄位與錯誤類型 |
 
 **第 6 項：座位匯入**
 

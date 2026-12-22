@@ -1,5 +1,6 @@
 """請求內容共用的規則。"""
 
+import unicodedata
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -29,7 +30,7 @@ def _reject_control_characters_except_line_breaks(value: str) -> str:
 
 def _check_characters(value: str, *, allowed: str) -> str:
     # PostgreSQL 的 text 不接受 NUL，其餘控制字元對使用者也沒有意義
-    if any(ord(character) < 32 and character not in allowed for character in value):
+    if any(unicodedata.category(c) == "Cc" and c not in allowed for c in value):
         raise PydanticCustomError("control_characters", "不可包含控制字元")
     return value
 

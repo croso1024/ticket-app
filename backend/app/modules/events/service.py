@@ -1,0 +1,131 @@
+"""活動的建立、讀取與發布，以及其他模組共用的可見性與權限規則。"""
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.core.checkpoints import Checkpoint, checkpoint
+from app.core.database import Database
+from app.core.errors import AppError, ErrorCode
+from app.modules.auth.roles import Role
+from app.modules.auth.service import User
+from app.modules.events.models import CreateEventRequest, Event
+
+# clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次。sale_status 的判斷順序見 docs/API.md
+_SELECT_EVENT = text("""
+    SELECT events.id, events.title, events.description, events.category, events.venue,
+           events.status, events.sale_starts_at, events.sale_ends_at, events.version,
+           events.created_by, events.created_at, clock.server_time,
+           CASE
+               WHEN events.status <> 'published' THEN 'not_published'
+               WHEN clock.server_time >= events.sale_ends_at THEN 'ended'
+               WHEN clock.server_time < events.sale_starts_at THEN 'not_started'
+               ELSE 'on_sale'
+           END AS sale_status,
+           (
+               SELECT json_agg(
+                   json_build_object('zone_code', zone_code, 'price', price) ORDER BY id
+               )
+               FROM event_zones WHERE event_id = events.id
+           ) AS zones
+    FROM events CROSS JOIN (SELECT clock_timestamp() AS server_time) AS clock
+    WHERE events.id = :id
+""")
+
+
+async def create_event(db: Database, user: User, request: CreateEventRequest) -> Event:
+    """建立草稿與其區域。"""
+    async with db.transaction() as connection:
+        event_id = await connection.scalar(
+            text("""
+                INSERT INTO events
+                    (created_by, title, description, category, venue, sale_starts_at, sale_ends_at)
+                VALUES
+                    (:created_by, :title, :description, :category, :venue,
+                     :sale_starts_at, :sale_ends_at)
+                RETURNING id
+            """),
+            {"created_by": user.id, **request.model_dump(exclude={"zones"})},
+        )
+        await connection.execute(
+            text("""
+                INSERT INTO event_zones (event_id, zone_code, price)
+                VALUES (:event_id, :zone_code, :price)
+            """),
+            [{"event_id": event_id, **zone.model_dump()} for zone in request.zones],
+        )
+        event = await load_visible_event(connection, user, event_id)
+    await checkpoint(Checkpoint.EVENT_CREATED)
+    return event
+
+
+async def get_event(db: Database, user: User, event_id: int) -> Event:
+    async with db.autocommit() as connection:
+        return await load_visible_event(connection, user, event_id)
+
+
+async def publish_event(
+    db: Database, user: User, event_id: int, version: int
+) -> tuple[Event, bool]:
+    """發布草稿，回傳活動與這次是否真的發布。已發布時不做任何事，因此可安全地重送。"""
+    async with db.transaction() as connection:
+        await lock_event(connection, event_id)
+        await checkpoint(Checkpoint.EVENT_PUBLISH_LOCKED)
+        event = await load_visible_event(connection, user, event_id)
+        ensure_can_manage(user, event)
+        if event.status == "published":
+            return event, False
+        if event.version != version:
+            raise AppError(ErrorCode.VERSION_CONFLICT, details={"current_version": event.version})
+        # I1：匯入執行中不可發布。import_jobs 於第 6 項建立後，在此檢查並回覆 import_in_progress；
+        # 建立匯入 job 時也會鎖定活動，兩者不會交錯
+        if event.sale_ends_at <= event.server_time:
+            raise AppError(ErrorCode.SALE_PERIOD_ENDED)
+        if not await _has_seats(connection, event_id):
+            raise AppError(ErrorCode.EVENT_HAS_NO_SEATS)
+        await connection.execute(
+            text("UPDATE events SET status = 'published', version = version + 1 WHERE id = :id"),
+            {"id": event_id},
+        )
+        return await load_visible_event(connection, user, event_id), True
+
+
+async def lock_event(connection: AsyncConnection, event_id: int) -> None:
+    """鎖定活動直到 transaction 結束。活動不存在時不做任何事，由之後的讀取回覆 not_found。
+
+    - 鎖定與讀取必須分成兩個敘述：同一個敘述讀到的時間可能早於取得鎖的時間，會漏算排隊期間。
+    - 使用 NO KEY UPDATE：同樣互斥，但不會擋住新增訂單時對活動的外鍵檢查。
+    """
+    await connection.execute(
+        text("SELECT id FROM events WHERE id = :id FOR NO KEY UPDATE"), {"id": event_id}
+    )
+
+
+async def load_visible_event(connection: AsyncConnection, user: User, event_id: int) -> Event:
+    """活動不存在，或使用者無權得知其存在時，一律回覆 not_found。"""
+    result = await connection.execute(_SELECT_EVENT, {"id": event_id})
+    row = result.one_or_none()
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND)
+    event = Event.model_validate(row._mapping)
+    if event.status == "draft" and not _can_manage(user, event):
+        raise AppError(ErrorCode.NOT_FOUND)
+    return event
+
+
+def ensure_can_manage(user: User, event: Event) -> None:
+    """修改、刪除、發布與匯入只限建立者與 Admin。"""
+    if not _can_manage(user, event):
+        raise AppError(ErrorCode.FORBIDDEN)
+
+
+def _can_manage(user: User, event: Event) -> bool:
+    # 建立者被改為 Viewer 後不再具有建立者的權限，也看不到自己的草稿
+    return user.role is Role.ADMIN or (user.role is Role.USER and user.id == event.created_by)
+
+
+async def _has_seats(connection: AsyncConnection, event_id: int) -> bool:
+    return bool(
+        await connection.scalar(
+            text("SELECT EXISTS (SELECT FROM seats WHERE event_id = :id)"), {"id": event_id}
+        )
+    )

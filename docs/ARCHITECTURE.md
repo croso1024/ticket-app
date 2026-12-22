@@ -66,11 +66,14 @@ flowchart TB
 | `backend/app/core` | 設定、資料庫連線、日誌等共用基礎 |
 | `backend/app/modules` | 依業務領域劃分的模組 |
 | `backend/app/worker` | 背景工作的進入點與排程，業務邏輯仍放在各模組 |
+| `backend/app/setup` | 一次性的初始化程序：資料表、金流服務的日誌帳號、測試帳號 |
+| `backend/app/tools` | 開發與壓測用的指令，例如產生座位 |
 | `backend/migrations` | 資料庫 schema 變更 |
 | `backend/tests` | `unit`、`integration`、`concurrency` 三類測試 |
 | `payment-service` | 模擬金流服務，獨立部署 |
 | `frontend` | 操作介面 |
 | `infra/gateway` | Gateway 設定 |
+| `infra/tests` | 執行測試的映像檔 |
 | `loadtest` | 壓測腳本與一致性檢查 |
 | `sample-data` | 座位匯入範例檔 |
 | `scripts` | 開發與測試用的輔助腳本 |

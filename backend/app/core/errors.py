@@ -1,0 +1,63 @@
+"""錯誤 code 與共同的錯誤格式（DESIGN.md「錯誤格式」、docs/API.md 第五節）。"""
+
+from collections.abc import Mapping
+from enum import Enum
+from typing import Any, Self
+
+
+class ErrorCode(Enum):
+    """每個 code 固定對應一個狀態碼與預設訊息。前端只依 code 判斷，既有的 code 不可改變意義。"""
+
+    BAD_REQUEST = ("bad_request", 400, "無法解析請求")
+    UNAUTHENTICATED = ("unauthenticated", 401, "請先登入")
+    INVALID_CREDENTIALS = ("invalid_credentials", 401, "帳號或密碼錯誤")
+    FORBIDDEN = ("forbidden", 403, "沒有權限執行此操作")
+    ACCOUNT_DISABLED = ("account_disabled", 403, "帳號已停用")
+    NOT_FOUND = ("not_found", 404, "找不到指定的資源")
+    METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "此路徑不支援這個方法")
+    EMAIL_ALREADY_REGISTERED = ("email_already_registered", 409, "此 email 已註冊")
+    VERSION_CONFLICT = ("version_conflict", 409, "活動已被其他人修改，請重新取得後再試")
+    EVENT_HAS_NO_SEATS = ("event_has_no_seats", 409, "活動還沒有座位，無法發布")
+    SALE_PERIOD_ENDED = ("sale_period_ended", 409, "售票結束時間已過，請先修改售票時間")
+    VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
+    INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
+    SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")
+
+    def __init__(self, code: str, status: int, message: str) -> None:
+        self.code = code
+        self.status = status
+        self.message = message
+
+    @classmethod
+    def from_code(cls, code: str) -> Self:
+        """由保存的 code 還原，例如重送的請求須回覆與第一次相同的失敗結果（B17）。"""
+        for member in cls:
+            if member.code == code:
+                return member
+        raise ValueError(f"沒有這個錯誤 code：{code}")
+
+
+class AppError(Exception):
+    """業務規則或授權拒絕請求時丟出，由 API 轉為共同的錯誤格式。"""
+
+    def __init__(
+        self,
+        code: ErrorCode,
+        *,
+        message: str | None = None,
+        details: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(code.code)
+        self.code = code
+        self.message = message if message is not None else code.message
+        self.details = details if details is not None else {}
+        # 附加於錯誤回應的標頭
+        self.headers = headers
+
+
+def field_error(field: str, message: str) -> AppError:
+    """需要查詢資料庫才能判斷的欄位錯誤，格式與 schema 驗證失敗相同。"""
+    return AppError(
+        ErrorCode.VALIDATION_FAILED, details={"fields": [{"field": field, "message": message}]}
+    )

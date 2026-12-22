@@ -1,0 +1,139 @@
+name: ticket-app
+
+# 所有參數都有預設值，沒有 .env 也能啟動。可調整的項目與說明見 .env.example
+
+x-backend-environment: &backend-environment
+  DATABASE_URL: postgresql://${POSTGRES_USER:-ticket_app}:${POSTGRES_PASSWORD:-ticket_app_dev}@postgres:5432/${POSTGRES_DB:-ticket_app}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+  DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-5}
+  PAYMENT_SERVICE_URL: http://payment-service:8000
+  PAYMENT_SERVICE_TIMEOUT_SECONDS: ${PAYMENT_SERVICE_TIMEOUT_SECONDS:-5}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ticket_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ticket_app_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-ticket_app}
+    volumes:
+      # PostgreSQL 18 的映像檔將資料放在此路徑下依版本區分的資料夾
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # 指定 -h：初始化期間的暫時程序只接受 socket 連線，不可視為已就緒
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+
+  # 一次性的初始化程序：建立資料表、金流服務的資料庫帳號與測試帳號。完成後即結束
+  init:
+    build: ./backend
+    command: ["python", "-m", "app.setup"]
+    environment:
+      <<: *backend-environment
+      PAYMENT_LOG_DB_PASSWORD: ${PAYMENT_LOG_DB_PASSWORD:-payment_logger_dev}
+      TEST_ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-admin-password}
+      TEST_USER_PASSWORD: ${TEST_USER_PASSWORD:-user-password}
+      TEST_VIEWER_PASSWORD: ${TEST_VIEWER_PASSWORD:-viewer-password}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+  api:
+    build: ./backend
+    command: ["python", "-m", "app.api"]
+    # 讓 API 不是 PID 1，才能正常接收訊號
+    init: true
+    environment:
+      <<: *backend-environment
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:${GATEWAY_PORT:-8080},http://127.0.0.1:${GATEWAY_PORT:-8080}}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    deploy:
+      replicas: ${API_REPLICAS:-2}
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+
+  # 短週期：逾時釋放、付款結果查詢、退款、座位事件編號
+  worker-short:
+    build: ./backend
+    command: ["python", "-m", "app.worker", "short"]
+    init: true
+    environment: *backend-environment
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  # 批次：座位匯入、報表匯出
+  worker-batch:
+    build: ./backend
+    command: ["python", "-m", "app.worker", "batch"]
+    init: true
+    environment: *backend-environment
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          # 匯出 50 萬筆訂單時使用與 API 相同的上限（DESIGN.md P5）
+          memory: 512M
+    restart: unless-stopped
+    logging: *logging
+
+  payment-service:
+    build: ./payment-service
+    environment:
+      PAYMENT_CALLBACK_URL: ${PAYMENT_CALLBACK_URL:-http://gateway/api/v1/payments/callback}
+      PAYMENT_CALLBACK_SECRET: ${PAYMENT_CALLBACK_SECRET:-change-me-payment-callback-secret}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-10}
+      PAYMENT_CALLBACK_DELAY_MIN_MS: ${PAYMENT_CALLBACK_DELAY_MIN_MS:-500}
+      PAYMENT_CALLBACK_DELAY_MAX_MS: ${PAYMENT_CALLBACK_DELAY_MAX_MS:-2000}
+      PAYMENT_DUPLICATE_RATE: ${PAYMENT_DUPLICATE_RATE:-5}
+      PAYMENT_CALLBACK_LOSS_RATE: ${PAYMENT_CALLBACK_LOSS_RATE:-0}
+      PAYMENT_REFUND_FAILURE_RATE: ${PAYMENT_REFUND_FAILURE_RATE:-0}
+      # 由初始化程序建立、只能新增日誌的帳號
+      PAYMENT_LOG_DATABASE_URL: postgresql://payment_logger:${PAYMENT_LOG_DB_PASSWORD:-payment_logger_dev}@postgres:5432/${POSTGRES_DB:-ticket_app}
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  gateway:
+    build: ./infra/gateway
+    ports:
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  postgres-data:

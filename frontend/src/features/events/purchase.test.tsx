@@ -83,7 +83,14 @@ test('開賣時間到達時自動開放，不需重新整理', async () => {
   mock.addEvent({ id: 2, sale_starts_at: fromNow(1) }, [regularZone('A', 100, 1, 4)])
   renderApp('/events/2')
   expect(await screen.findByRole('heading', { name: '距離開賣' })).toBeInTheDocument()
+  let requests = 0
+  server.events.on('request:start', ({ request }) => {
+    if (request.url.endsWith('/events/2')) requests += 1
+  })
   expect(await screen.findByRole('button', { name: '系統配位' }, { timeout: 3000 })).toBeEnabled()
+  // 隨後在 2 秒內重新取得活動（U1）
+  await waitFor(() => expect(requests).toBe(1), { timeout: 2500 })
+  server.events.removeAllListeners()
 })
 
 test('電腦的時鐘不準時，以伺服器時間判斷是否開賣', async () => {
@@ -163,3 +170,40 @@ test.each(['/events/999', '/events/abc', '/orders/999', '/orders/0'])('%s 顯示
   expect(await screen.findByText('找不到這個頁面')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '回到活動列表' })).toBeInTheDocument()
 })
+
+test('下單時得知售票已提前結束，重新取得活動並更新畫面', async () => {
+  const { mock } = startTicketing()
+  const { user } = await openAuto()
+  const button = await lockButton(2)
+  mock.endSale(1)
+  await user.click(button)
+  expect(await screen.findByRole('heading', { name: '售票已結束' })).toBeInTheDocument()
+  expect(screen.getByText('售票結束')).toBeInTheDocument()
+})
+
+test('超過上限時重新取得自己的訂單', async () => {
+  const { mock } = startTicketing()
+  const { user } = await openAuto()
+  const button = await lockButton(2)
+  // 在另一個裝置下單
+  placeOrder(mock, 3)
+  await user.click(button)
+  expect(await screen.findByText(/你還可以購買 1 張/)).toBeInTheDocument()
+  expect(await screen.findByText('已用 3，本次 1')).toBeInTheDocument()
+})
+
+test('送出前就有內容相同的訂單時，不會誤認為前一次已經成功', async () => {
+  const { mock } = startTicketing()
+  placeOrder(mock, 1)
+  let isOffline = true
+  server.use(http.post(api('/orders'), () => (isOffline ? HttpResponse.error() : undefined)))
+  const { user, currentPath } = await openAuto()
+  await screen.findByText('已用 1，本次 2')
+  await user.click(screen.getByRole('button', { name: '1' }))
+  await user.click(await lockButton(1))
+  expect(await screen.findByText('無法連線到系統', {}, { timeout: 6000 })).toBeInTheDocument()
+  isOffline = false
+  await user.click(screen.getByRole('button', { name: /B 區/ }))
+  await user.click(screen.getByRole('button', { name: /鎖定 1 個座位$/ }))
+  await waitFor(() => expect(currentPath()).toMatch(/^\/orders\//))
+}, 12_000)

@@ -21,7 +21,7 @@ import { useIdParam } from '@/shared/useIdParam'
 import { EndSaleButton } from './EndSaleButton'
 import styles from './EventPage.module.css'
 import { PendingOrders } from './PendingOrders'
-import { isSoldOut, PurchasePanel, quotaOf, type PurchaseMode } from './PurchasePanel'
+import { PurchasePanel, quotaOf, type PurchaseMode } from './PurchasePanel'
 import { eventQuery } from './queries'
 import { SaleBadge } from './SaleBadge'
 import { useSalePhase } from './salePhase'
@@ -71,6 +71,11 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
   })
   const counts = useMemo(() => countSeats(seats.layout, seats.states), [seats.layout, seats.states])
   const total = useMemo(() => counts && sumCounts([...counts.values()]), [counts])
+  // API 沒有「已售完」的狀態，由座位狀態判斷（U11）。斷線時的狀態可能已過期，不可因此阻擋下單（B28）
+  const soldOut =
+    total && total.total > 0 && total.available === 0 && seats.status !== 'reconnecting'
+      ? total
+      : null
 
   const order = (selection: SeatSelection) =>
     placement.mutate(selection, {
@@ -100,7 +105,7 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
           </span>
         </div>
         <div className={styles.state}>
-          <SaleState event={event} phase={phase} seatCount={total} />
+          <SaleState event={event} phase={phase} soldOut={soldOut} />
           {!seats.layoutError && <ConnectionState status={seats.status} />}
           {user.role === 'admin' && <EndSaleButton event={event} phase={phase} />}
         </div>
@@ -134,7 +139,7 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
               orders={orders}
               mode={mode}
               onModeChange={setMode}
-              seatCount={total}
+              soldOut={soldOut}
               seatNames={seats.names}
               picks={picks}
               placement={placement}
@@ -155,18 +160,19 @@ function sumCounts(counts: ZoneCount[]): ZoneCount {
 interface SaleStateProps {
   event: Event
   phase: SaleStatus
-  seatCount: ZoneCount | null
+  soldOut: ZoneCount | null
 }
 
-function SaleState({ event, phase, seatCount }: SaleStateProps) {
-  const soldOut = seatCount?.held ? 'unavailable' : 'sold_out'
+function SaleState({ event, phase, soldOut }: SaleStateProps) {
   const time =
     phase === 'not_started' || phase === 'not_published'
       ? `${formatDateTime(event.sale_starts_at)} 開賣`
       : `${formatDateTime(event.sale_ends_at)} ${phase === 'ended' ? '結束' : '結束售票'}`
   return (
     <>
-      <SaleBadge state={phase === 'on_sale' && isSoldOut(seatCount) ? soldOut : phase} />
+      <SaleBadge
+        state={phase !== 'on_sale' || !soldOut ? phase : soldOut.held > 0 ? 'unavailable' : 'sold_out'}
+      />
       <span className={`${ui.secondary} ${ui.number}`}>{time}</span>
     </>
   )

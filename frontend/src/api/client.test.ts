@@ -1,11 +1,11 @@
 import { http, HttpResponse } from 'msw'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { api, errorResponse } from '@/mocks/http'
 import { server } from '@/test/server'
 
 import { request } from './client'
-import { ApiError, fieldErrors, isSystemError, NETWORK_ERROR } from './errors'
+import { ApiError, fieldErrors, isSystemError, NETWORK_ERROR, TIMEOUT } from './errors'
 
 async function failure(promise: Promise<unknown>): Promise<ApiError> {
   const error = await promise.then(
@@ -44,6 +44,15 @@ test('無法連線時為系統錯誤', async () => {
   server.use(http.get(api('/x'), () => HttpResponse.error()))
   const error = await failure(request('GET', '/x'))
   expect(error.code).toBe(NETWORK_ERROR)
+  expect(isSystemError(error)).toBe(true)
+})
+
+test('超過 15 秒沒有回應時視為逾時', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.timeout(20))
+  server.use(http.get(api('/x'), () => new Promise<never>(() => undefined)))
+  const error = await failure(request('GET', '/x'))
+  expect(timeout).toHaveBeenCalledWith(15_000)
+  expect(error.code).toBe(TIMEOUT)
   expect(isSystemError(error)).toBe(true)
 })
 

@@ -17,7 +17,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDTH)
 })
 
-const lockButton = (count: number) => screen.findByRole('button', { name: `鎖定 ${count} 個座位` })
+// 載入圖示的動畫在 jsdom 不會結束，名稱前可能仍有 loading
+const lockButton = (count: number) =>
+  screen.findByRole('button', { name: new RegExp(`鎖定 ${count} 個座位$`) })
 const panel = () => screen.findByRole('region', { name: '購票' })
 const isLive = () => screen.findByText('即時更新中')
 
@@ -168,16 +170,65 @@ test('售完時說明仍有鎖定中的座位，釋出後自動恢復選位', as
 
 test('斷線期間仍可下單，重新連線後更新座位', async () => {
   const { mock, stream } = startTicketing()
-  renderApp('/events/1')
+  const { user, currentPath } = renderApp('/events/1')
   await isLive()
   await click(mock, 1)
-  stream.drop(() => takeSeats(mock, [5], 'sold'))
   stream.disconnect()
   expect(await screen.findByText(/連線中斷，正在重新連線/)).toBeInTheDocument()
+  await user.click(await lockButton(1))
+  await waitFor(() => expect(currentPath()).toMatch(/^\/orders\//))
+})
+
+test('重新連線後更新座位與自己的訂單', async () => {
+  const { mock, stream } = startTicketing()
+  renderApp('/events/1')
+  await isLive()
+  stream.disconnect()
+  await screen.findByText(/連線中斷，正在重新連線/)
+  // 中斷期間在另一個裝置下單
+  placeOrder(mock, 2)
+  expect(await screen.findByText('可購買 8，鎖定中 2', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('1 筆訂單等待付款')).toBeInTheDocument()
+})
+
+test('斷線時最後的狀態為售完，仍可嘗試下單', async () => {
+  const { mock, stream } = startTicketing()
+  takeSeats(mock, Array.from({ length: 13 }, (_, index) => index + 1), 'sold')
+  renderApp('/events/1')
+  expect(await screen.findByText('目前沒有可購買的座位')).toBeInTheDocument()
+  stream.disconnect()
+  expect(await screen.findByRole('button', { name: '系統配位' })).toBeEnabled()
+})
+
+test('前一次其實已經成功時引導付款，並恢復判斷已選取的座位', async () => {
+  const { mock } = startTicketing()
+  let isLost = true
+  server.use(
+    http.post(api('/orders'), async ({ request }) => {
+      const body = (await request.json()) as never
+      const { order } = mock.createOrder(MOCK_USERS.user, body, request.headers.get('Idempotency-Key'))
+      return isLost ? HttpResponse.error() : HttpResponse.json(order as never, { status: 201 })
+    }),
+  )
+  const { user } = renderApp('/events/1')
+  await isLive()
+  await click(mock, 1)
+  await click(mock, 2)
+  await user.click(await lockButton(2))
+  expect(await screen.findByText('無法連線到系統', {}, { timeout: 6000 })).toBeInTheDocument()
+  // 結果不明時不可說座位被其他人搶走
+  expect(screen.queryByText(/其他人鎖定/)).not.toBeInTheDocument()
+  isLost = false
+  await click(mock, 2)
+  await click(mock, 3)
+  await user.click(await lockButton(2))
+  expect(await screen.findByText('上一次的請求已經鎖定座位')).toBeInTheDocument()
+  expect(mock.listOrders(MOCK_USERS.user, 1, [])).toHaveLength(1)
+  // 1 號已屬於自己，只留下 3 號
   expect(await lockButton(1)).toBeEnabled()
-  expect(await isLive()).toBeInTheDocument()
-  expect(screen.getByText('可購買 9，鎖定中 0')).toBeInTheDocument()
-}, 8000)
+  takeSeats(mock, [3])
+  expect(await screen.findByRole('button', { name: /請先選擇座位$/ })).toBeInTheDocument()
+}, 12_000)
 
 test('漏了事件時自動重新取得', async () => {
   const { mock, stream } = startTicketing()
@@ -211,6 +262,7 @@ test('Viewer 可查看座位圖但不可選取', async () => {
   renderApp('/events/1')
   await isLive()
   await click(mock, 1)
+  await onSeat(mock, 1, fireEvent.mouseMove)
+  expect(await screen.findByText('可購買，NT$4,800')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: '僅供瀏覽' })).toBeInTheDocument()
-  expect(screen.queryByText('已選取')).not.toBeInTheDocument()
 })

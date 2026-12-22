@@ -50,6 +50,11 @@ export function orderScene(order: OrderFacts, serverNow: number): OrderScene {
   }
 }
 
+/** 訂單與付款的狀態，用於判斷訂單是否已經改變。 */
+export function stateOf({ status, payment }: Pick<OrderContent, 'status' | 'payment'>): string {
+  return [status, payment?.id, payment?.status].join()
+}
+
 /** 鎖位時間可調整，限制在 setInterval 的上限（約 24 天）之內。 */
 const MAX_INTERVAL_MS = 86_400_000
 

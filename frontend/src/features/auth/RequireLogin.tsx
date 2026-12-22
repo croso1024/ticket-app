@@ -25,7 +25,8 @@ export function RequireLogin() {
   }
   if (session.data === null) return <Navigate to={loginPath(pathname + search)} replace />
   return (
-    <UserProvider value={session.data}>
+    // 使用者改變時重新建立整個頁面，不保留前一位使用者的畫面
+    <UserProvider key={session.data.id} value={session.data}>
       <Outlet />
     </UserProvider>
   )

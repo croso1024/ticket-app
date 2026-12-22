@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, test, vi } from 'vitest'
 
@@ -7,8 +7,9 @@ import { api, errorResponse } from '@/mocks/http'
 import * as navigation from '@/shared/navigation'
 import { renderApp } from '@/test/renderApp'
 import { server } from '@/test/server'
+import { placeOrder, startTicketing } from '@/test/ticketing'
 
-import { revalidateSession } from './session'
+import { sessionQuery } from './session'
 
 let auth: AuthMock
 
@@ -40,10 +41,20 @@ test('帳號或密碼錯誤時留在登入頁，並保留已輸入的 email', as
 
 test('操作期間憑證失效時導向登入頁', async () => {
   auth.current = MOCK_USERS.user
+  let isExpired = false
+  server.use(
+    http.get(api('/orders'), () =>
+      isExpired
+        ? errorResponse(401, 'unauthenticated')
+        : HttpResponse.json({ items: [], next_cursor: null, server_time: new Date().toISOString() }),
+    ),
+  )
   const { queryClient, currentPath } = renderApp('/orders')
-  await screen.findByText('user@example.com')
+  await screen.findByText('還沒有訂單')
+  isExpired = true
   auth.current = null
-  revalidateSession(queryClient)
+  // 只有訂單的請求得到憑證失效，不直接重新確認登入狀態
+  await queryClient.refetchQueries({ queryKey: ['orders'] })
   await waitFor(() => expect(currentPath()).toBe('/login?returnTo=%2Forders'))
 })
 
@@ -51,8 +62,8 @@ test('背景重新確認時遇到系統錯誤，不會中斷目前的頁面', as
   auth.current = MOCK_USERS.user
   const { queryClient, currentPath } = renderApp('/orders')
   await screen.findByText('user@example.com')
-  server.use(http.get(api('/auth/me'), () => errorResponse(422, 'validation_failed')))
-  await queryClient.refetchQueries()
+  server.use(http.get(api('/auth/me'), () => errorResponse(500, 'internal_error')))
+  await queryClient.refetchQueries({ queryKey: sessionQuery.queryKey })
   expect(screen.getByText('user@example.com')).toBeInTheDocument()
   expect(currentPath()).toBe('/orders')
 })
@@ -110,4 +121,25 @@ test('系統錯誤附上完整的 request_id', async () => {
   const { user } = renderApp('/login')
   await submit(user, 'user@example.com', 'user-password')
   expect(await screen.findByText(/^編號：[0-9a-f]{32}$/)).toBeInTheDocument()
+})
+
+test.each([
+  ['在目前的頁面', false],
+  ['已被導向登入頁', true],
+])('在另一個分頁切換帳號時，不留下前一位使用者的資料：%s', async (_, isLoggedOutFirst) => {
+  const ticketing = startTicketing('user')
+  const order = placeOrder(ticketing.mock)
+  const { queryClient, currentPath } = renderApp(`/orders/${order.id}`)
+  await screen.findByText('座位已鎖定，等待付款')
+  const recheck = () => act(() => queryClient.refetchQueries({ queryKey: sessionQuery.queryKey }))
+  if (isLoggedOutFirst) {
+    ticketing.auth.current = null
+    await recheck()
+    await waitFor(() => expect(currentPath()).toContain('/login'))
+  }
+  ticketing.auth.current = { id: 99, email: 'other@example.com', role: 'user' }
+  await recheck()
+  expect(await screen.findByText('找不到這個頁面')).toBeInTheDocument()
+  expect(screen.getByText('other@example.com')).toBeInTheDocument()
+  expect(screen.queryByText(/冬日星光演唱會/)).not.toBeInTheDocument()
 })

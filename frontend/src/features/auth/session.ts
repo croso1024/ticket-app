@@ -12,19 +12,32 @@ import { hasCode } from '@/api/errors'
 import type { User } from '@/api/types'
 import { reloadAt } from '@/shared/navigation'
 
+const SESSION_KEY = ['session'] as const
+
 /** 登入憑證是 HttpOnly cookie，JavaScript 讀不到，因此由後端判斷是否已登入。未登入時為 `null`。 */
 export const sessionQuery = queryOptions({
-  queryKey: ['session'],
-  queryFn: async ({ signal }): Promise<User | null> => {
-    try {
-      return await getMe(signal)
-    } catch (error) {
-      if (hasCode(error, 'unauthenticated')) return null
-      throw error
+  queryKey: SESSION_KEY,
+  queryFn: async ({ signal, client }): Promise<User | null> => {
+    const user = await getUser(signal)
+    // 使用者可能在另一個分頁登出或切換帳號，前一位使用者的資料不可留給下一位
+    if (user?.id !== client.getQueryData<User | null>(SESSION_KEY)?.id) {
+      client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== SESSION_KEY[0] })
     }
+    return user
   },
   staleTime: 60_000,
+  // 在另一個分頁切換帳號後，切回此分頁時立即得知
+  refetchOnWindowFocus: 'always',
 })
+
+async function getUser(signal: AbortSignal): Promise<User | null> {
+  try {
+    return await getMe(signal)
+  } catch (error) {
+    if (hasCode(error, 'unauthenticated')) return null
+    throw error
+  }
+}
 
 export const useSession = () => useQuery(sessionQuery)
 

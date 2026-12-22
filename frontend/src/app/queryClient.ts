@@ -15,11 +15,15 @@ export function createQueryClient(): QueryClient {
     mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: {
+        // 預設會在離線時暫停，恢復後才送出。改為直接失敗，使用者才知道發生什麼事
+        networkMode: 'always',
+        refetchOnReconnect: true,
         // 業務上的拒絕重試也不會成功
         retry: (count, error) => count < MAX_RETRIES && isSystemError(error),
       },
       // 是否重送由各操作自行決定，見下單的 idempotency key
-      mutations: { retry: false },
+      // 離線時不可暫停：使用者可能已離開頁面，恢復連線後仍會下單或付款
+      mutations: { networkMode: 'always', retry: false },
     },
   })
   return queryClient

@@ -34,8 +34,8 @@ export interface PurchasePanelProps {
   orders: OrderContent[] | undefined
   mode: PurchaseMode
   onModeChange: (mode: PurchaseMode) => void
-  /** 整個活動的座位數，尚未取得時為 `null`。 */
-  seatCount: ZoneCount | null
+  /** 所有座位都不可購買時的座位數，其他情況為 `null`。 */
+  soldOut: ZoneCount | null
   seatNames: ReadonlyMap<number, SeatName>
   picks: SeatPicks
   placement: OrderPlacement
@@ -56,13 +56,13 @@ export function PurchasePanel(props: PurchasePanelProps) {
 }
 
 function BuyerPanel(props: PurchasePanelProps) {
-  const { event, phase, seatCount, seatNames, placement } = props
+  const { event, phase, soldOut, seatNames, placement } = props
   // 下單進行中時保留表單：最後一個座位可能正是由這次下單取得。結果不明時也要能再次確認
-  const isOpen = phase === 'on_sale' && !isSoldOut(seatCount)
+  const isOpen = phase === 'on_sale' && soldOut === null
   if (isOpen || placement.isUnresolved) return <OrderForm {...props} />
   return (
     <>
-      {phase === 'on_sale' ? <SoldOutMessage held={seatCount?.held ?? 0} /> : <ClosedMessage {...props} />}
+      {phase === 'on_sale' ? <SoldOutMessage held={soldOut?.held ?? 0} /> : <ClosedMessage {...props} />}
       {placement.error && placement.variables && (
         <PurchaseError
           error={placement.error}
@@ -73,11 +73,6 @@ function BuyerPanel(props: PurchasePanelProps) {
       )}
     </>
   )
-}
-
-/** 座位狀態由前端判斷，API 沒有「已售完」的狀態。鎖定中的座位仍可能釋出。 */
-export function isSoldOut(count: ZoneCount | null): boolean {
-  return count !== null && count.total > 0 && count.available === 0
 }
 
 function SoldOutMessage({ held }: { held: number }) {
@@ -211,7 +206,7 @@ function OrderForm(props: PurchasePanelProps) {
         type="primary"
         size="large"
         block
-        disabled={count === 0}
+        disabled={count === 0 || room === 0}
         loading={placement.isPending}
         onClick={submit}
       >

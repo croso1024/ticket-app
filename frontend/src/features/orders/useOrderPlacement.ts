@@ -20,9 +20,9 @@ export function useOrderPlacement(eventId: number) {
     () =>
       new OrderPlacer({
         send: createOrder,
-        fetchOrderIds: async () => {
+        fetchOrders: async () => {
           const query = { ...activeOrdersQuery(eventId), staleTime: 0 }
-          return (await queryClient.fetchQuery(query)).items.map((order) => order.id)
+          return (await queryClient.fetchQuery(query)).items
         },
         wait,
         createKey: createIdempotencyKey,

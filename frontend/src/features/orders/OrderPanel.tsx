@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { hasCode } from '@/api/errors'
-import type { Order } from '@/api/types'
+import type { Order, OrderStatus } from '@/api/types'
 import { useUser } from '@/features/auth/session'
 import { ErrorNotice, NoticeBox } from '@/shared/errors/NoticeBox'
 import { formatDuration, formatMoney } from '@/shared/format'
@@ -11,7 +11,7 @@ import { secondsUntil, useServerClock } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
 
 import styles from './OrderPanel.module.css'
-import { orderScene } from './orderState'
+import { orderScene, stateOf } from './orderState'
 import { useCancelOrder, useStartPayment } from './queries'
 import { cancelQuestion, sceneView } from './sceneView'
 
@@ -61,7 +61,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
         </div>
       )}
       <p className={styles.body}>{view.body}</p>
-      <ActionError error={payment.error ?? cancellation.error} order={order} />
+      <ActionError action={payment.error ? payment : cancellation} order={order} />
       <div className={styles.actions}>
         {question && isAsking ? (
           <CancelConfirmation
@@ -69,7 +69,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
             isPending={cancellation.isPending}
             onConfirm={() => {
               payment.reset()
-              cancellation.run({ onSettled: () => setIsAsking(false) })
+              cancellation.run(order, { onSettled: () => setIsAsking(false) })
             }}
             onDismiss={() => setIsAsking(false)}
           />
@@ -83,7 +83,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
                 loading={payment.isPending}
                 onClick={() => {
                   cancellation.reset()
-                  payment.run()
+                  payment.run(order)
                 }}
               >
                 {scene === 'failed' ? '重新付款' : '付款'} {formatMoney(order.total)}
@@ -164,7 +164,13 @@ function HoldTimer({ order, offset }: { order: Order; offset: number }) {
   )
 }
 
-const STATUS_NAMES: Record<string, string> = {
+interface FailedAction {
+  error: Error | null
+  /** 送出時的狀態。 */
+  variables: string | undefined
+}
+
+const STATUS_NAMES: Record<OrderStatus, string> = {
   pending_payment: '等待付款',
   payment_processing: '正在付款',
   paid: '完成付款',
@@ -173,26 +179,28 @@ const STATUS_NAMES: Record<string, string> = {
 }
 
 /** 操作失敗後已重新取得訂單，因此以最新的狀態決定要顯示的內容。 */
-function ActionError({ error, order }: { error: Error | null; order: Order }) {
+function ActionError({ action, order }: { action: FailedAction; order: Order }) {
+  const { error } = action
   if (error === null) return null
-  // 面板已顯示逾時或處理中時，不需重複說明。逾時的訂單仍可能在確認付款結果，不可顯示「沒有扣款」
-  if (hasCode(error, 'order_expired', 'payment_in_progress')) {
-    if (order.status !== 'pending_payment') return null
-    return (
-      <NoticeBox
-        notice={{ tone: 'warning', title: '訂單狀態已改變', body: '正在取得最新的狀態，請稍候。' }}
-      />
-    )
-  }
   if (hasCode(error, 'order_state_conflict')) {
-    const status = STATUS_NAMES[String(error.details.status)]
+    if (error.details.status !== order.status) return null
+    const status = STATUS_NAMES[order.status]
     return (
       <NoticeBox
         notice={{
           tone: 'warning',
           title: '訂單狀態已改變',
-          body: `${status ? `這筆訂單已經${status}，` : ''}無法執行此操作。畫面已更新為最新狀態。`,
+          body: `這筆訂單已經${status}，無法執行此操作。畫面已更新為最新狀態。`,
         }}
+      />
+    )
+  }
+  // 訂單已經改變時，由面板說明目前的狀態。例如付款已送達但沒有收到回應，不可再顯示連線失敗
+  if (action.variables !== stateOf(order)) return null
+  if (hasCode(error, 'order_expired', 'payment_in_progress')) {
+    return (
+      <NoticeBox
+        notice={{ tone: 'warning', title: '訂單狀態已改變', body: '正在取得最新的狀態，請稍候。' }}
       />
     )
   }

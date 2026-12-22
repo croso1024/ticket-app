@@ -44,6 +44,7 @@ export const RESYNC_MAX_DELAY_MS = 2000
 export const MIN_FETCH_INTERVAL_MS = 1000
 const BACKOFF_BASE_MS = 1000
 const BACKOFF_MAX_MS = 15_000
+const STABLE_CONNECTION_MS = 15_000
 
 const CLOSE_UNAUTHENTICATED = 4401
 const CLOSE_NOT_FOUND = 4404
@@ -75,7 +76,12 @@ export class SeatSync {
   private disconnect: (() => void) | null = null
   private fetching: AbortController | null = null
   private lastFetchAt = Number.NEGATIVE_INFINITY
-  private failures = 0
+  private connectionFailures = 0
+  private fetchFailures = 0
+  /** 這條連線第一次取得座位狀態的時間。 */
+  private syncedAt: number | null = null
+  /** 取得期間又收到 `resync`，那份狀態可能早於被丟棄的事件。 */
+  private mustRefetch = false
   private silenceTimer: ReturnType<typeof setTimeout> | undefined
   /** 等待重新連線或重新取得，同時只會有一個。 */
   private retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -115,7 +121,7 @@ export class SeatSync {
     const close = this.dependencies.connect({
       onOpen: ifCurrent(() => {
         this.watchForSilence()
-        this.fetchSnapshot()
+        this.resync()
       }),
       onMessage: ifCurrent((data: unknown) => this.receive(data)),
       onClose: ifCurrent((code: number) => this.handleClose(code)),
@@ -133,6 +139,8 @@ export class SeatSync {
     this.fetching = null
     this.buffer = null
     this.isDelayed = false
+    this.mustRefetch = false
+    this.syncedAt = null
     this.disconnect?.()
     this.disconnect = null
   }
@@ -148,10 +156,17 @@ export class SeatSync {
   }
 
   private reconnect(): void {
+    // 連線要維持一段時間才視為恢復。連上後隨即中斷的連線，仍要逐次拉長間隔
+    if (this.syncedAt !== null && Date.now() - this.syncedAt >= STABLE_CONNECTION_MS) {
+      this.connectionFailures = 0
+    }
     this.closeConnection()
     this.hasDisconnected = true
     this.setState({ status: 'reconnecting' })
-    this.retryTimer = setTimeout(() => this.connect(), this.nextBackoff())
+    this.retryTimer = setTimeout(
+      () => this.connect(),
+      this.backoff(this.connectionFailures++),
+    )
   }
 
   private giveUp(): void {
@@ -165,9 +180,8 @@ export class SeatSync {
   }
 
   /** 每次加倍，並加入隨機值，避免服務恢復時所有人同時重連。 */
-  private nextBackoff(): number {
-    const limit = Math.min(BACKOFF_BASE_MS * 2 ** this.failures, BACKOFF_MAX_MS)
-    this.failures += 1
+  private backoff(failures: number): number {
+    const limit = Math.min(BACKOFF_BASE_MS * 2 ** failures, BACKOFF_MAX_MS)
     return limit * (0.5 + this.random() / 2)
   }
 
@@ -188,8 +202,9 @@ export class SeatSync {
         else this.updateStatus()
         break
       case 'resync':
-        // 正在取得時也要重新開始，那份狀態可能早於被丟棄的事件
-        this.resync(this.random() * RESYNC_MAX_DELAY_MS)
+        // 不可放棄進行中的請求，否則連續收到時永遠無法完成。等待中時不需重新計時
+        if (this.fetching) this.mustRefetch = true
+        else if (this.buffer === null) this.resync(this.random() * RESYNC_MAX_DELAY_MS)
         break
     }
   }
@@ -208,19 +223,17 @@ export class SeatSync {
   // ---- 取得座位狀態 ----
 
   private resync(delay = 0): void {
-    this.fetching?.abort()
-    this.fetching = null
     this.buffer ??= []
     this.updateStatus()
     const untilAllowed = this.lastFetchAt + MIN_FETCH_INTERVAL_MS - Date.now()
+    const wait = Math.max(delay, untilAllowed)
     clearTimeout(this.retryTimer)
-    this.retryTimer = setTimeout(() => this.fetchSnapshot(), Math.max(delay, untilAllowed, 0))
+    if (wait <= 0) this.fetchSnapshot()
+    else this.retryTimer = setTimeout(() => this.fetchSnapshot(), wait)
   }
 
   private fetchSnapshot(): void {
-    this.buffer ??= []
     this.lastFetchAt = Date.now()
-    this.updateStatus()
     const controller = new AbortController()
     this.fetching = controller
     this.dependencies.fetchSnapshot(controller.signal).then(
@@ -237,7 +250,8 @@ export class SeatSync {
     const buffered = this.buffer ?? []
     this.fetching = null
     this.buffer = null
-    this.failures = 0
+    this.fetchFailures = 0
+    this.syncedAt ??= Date.now()
     this.seq = snapshot.seq
     this.merge(snapshot.seats)
     if (this.hasDisconnected) {
@@ -249,6 +263,10 @@ export class SeatSync {
       if (this.buffer) (this.buffer as SeatsMessage[]).push(message)
       else this.apply(message)
     }
+    if (this.mustRefetch) {
+      this.mustRefetch = false
+      if (this.buffer === null) this.resync(this.random() * RESYNC_MAX_DELAY_MS)
+    }
   }
 
   private handleFetchError(error: unknown): void {
@@ -258,7 +276,7 @@ export class SeatSync {
       return
     }
     if (hasCode(error, 'unauthenticated')) this.dependencies.onUnauthenticated()
-    this.resync(this.nextBackoff())
+    this.resync(this.backoff(this.fetchFailures++))
   }
 
   // ---- 狀態 ----

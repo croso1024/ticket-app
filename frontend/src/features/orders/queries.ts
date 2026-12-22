@@ -11,7 +11,7 @@ import { cancelOrder, getOrder, listOrders, startPayment } from '@/api/orders'
 import type { Order, OrderContent, OrderStatus } from '@/api/types'
 import { clockOffset } from '@/shared/time/serverClock'
 
-import { pollInterval } from './orderState'
+import { pollInterval, stateOf } from './orderState'
 
 const ORDERS = ['orders'] as const
 const ORDER_LISTS = [...ORDERS, 'list'] as const
@@ -73,8 +73,9 @@ function useOrderAction(action: (id: number) => Promise<Order>, id: number) {
   const { queryKey } = orderQuery(id)
   // 同一筆訂單的付款與取消共用，避免同時送出
   const mutationKey = [...ORDERS, 'action', id]
-  const mutation = useMutation({
+  const mutation = useMutation<Order, Error, string>({
     mutationKey,
+    // 變數為送出時的狀態，用於判斷失敗的說明是否仍然適用
     mutationFn: () => action(id),
     onSuccess: async (order) => {
       // 進行中的查詢可能帶有操作之前的狀態
@@ -88,8 +89,8 @@ function useOrderAction(action: (id: number) => Promise<Order>, id: number) {
   return {
     ...mutation,
     /** 已有操作進行中時忽略。快速連點時，按鈕還來不及停用。 */
-    run: (options?: MutateOptions<Order>) => {
-      if (queryClient.isMutating({ mutationKey }) === 0) mutation.mutate(undefined, options)
+    run: (order: Order, options?: MutateOptions<Order, Error, string>) => {
+      if (queryClient.isMutating({ mutationKey }) === 0) mutation.mutate(stateOf(order), options)
     },
   }
 }

@@ -24,7 +24,7 @@ const SYSTEM_ERRORS = new Set([NETWORK_ERROR, TIMEOUT, 'internal_error', 'servic
 
 /** 系統錯誤或沒有收到回應。此時無法得知後端是否已處理。 */
 export function isSystemError(error: unknown): boolean {
-  return !(error instanceof ApiError) || SYSTEM_ERRORS.has(error.code)
+  return error instanceof ApiError && SYSTEM_ERRORS.has(error.code)
 }
 
 export function hasCode(error: unknown, ...codes: string[]): error is ApiError {

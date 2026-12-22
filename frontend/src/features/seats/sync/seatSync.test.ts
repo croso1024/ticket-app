@@ -189,19 +189,29 @@ test('收到 resync 時隨機等待 0～2 秒', async () => {
   expect(fetches).toHaveLength(2)
 })
 
-test('取得期間收到 resync 時放棄那一次，重新取得', async () => {
+test('取得期間收到 resync 時，完成後再重新取得一次', async () => {
   await goLive()
   await vi.advanceTimersByTimeAsync(5000)
   stream().send(heartbeat(101))
-  await vi.advanceTimersByTimeAsync(0)
   random = 0.75
   stream().send({ type: 'resync' })
-  expect(fetches[1]?.signal.aborted).toBe(true)
+  stream().send({ type: 'resync' })
   await respond(101, seat(1, 'held', 2))
-  expect([seatStatus(1), status()]).toEqual(['available', 'resyncing'])
+  expect([seatStatus(1), status(), fetches.length]).toEqual(['held', 'resyncing', 2])
   await vi.advanceTimersByTimeAsync(1500)
   await respond(110, seat(1, 'sold', 4))
-  expect([seatStatus(1), status()]).toEqual(['sold', 'live'])
+  expect([seatStatus(1), status(), fetches.length]).toEqual(['sold', 'live', 3])
+})
+
+test('持續收到 resync 時，座位仍會定期更新', async () => {
+  await goLive()
+  random = 1
+  for (let i = 0; i < 10; i++) {
+    stream().send({ type: 'resync' })
+    await vi.advanceTimersByTimeAsync(1500)
+    await respond(110 + i, seat(1, 'held', 2 + i))
+  }
+  expect(sync.getState().seats?.get(1)?.version).toBeGreaterThan(5)
 })
 
 test('斷線後重新連線並重新取得，期間保留原本的座位', async () => {
@@ -212,6 +222,9 @@ test('斷線後重新連線並重新取得，期間保留原本的座位', async
   expect(streams).toHaveLength(2)
   stream().handlers.onOpen()
   expect(status()).toBe('reconnecting')
+  // 距離上一次取得不到 1 秒
+  expect(fetches).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(500)
   expect(onReconnected).not.toHaveBeenCalled()
   await respond(120, seat(1, 'sold', 3))
   expect([status(), seatStatus(1)]).toEqual(['live', 'sold'])
@@ -219,7 +232,23 @@ test('斷線後重新連線並重新取得，期間保留原本的座位', async
   expect(onReconnected).toHaveBeenCalledOnce()
 })
 
-test('持續無法連線時間隔加倍，最長 15 秒，成功後重新計算', async () => {
+test('連上並取得狀態後隨即中斷的連線，間隔仍會拉長', async () => {
+  await goLive()
+  random = 0
+  for (let elapsed = 0; elapsed < 60_000; elapsed += 100) {
+    const last = fetches.length
+    if (streams.at(-1)?.isClosed === false) {
+      stream().handlers.onOpen()
+      if (fetches.length > last) await respond(100)
+      stream().handlers.onClose(1011)
+    }
+    await vi.advanceTimersByTimeAsync(100)
+  }
+  // 間隔固定時會超過 100 次
+  expect(streams.length).toBeLessThan(15)
+})
+
+test('持續無法連線時間隔加倍，最長 15 秒，恢復一段時間後重新計算', async () => {
   await goLive()
   random = 1
   const delays: number[] = []
@@ -235,6 +264,10 @@ test('持續無法連線時間隔加倍，最長 15 秒，成功後重新計算'
   await vi.advanceTimersByTimeAsync(15_000)
   stream().handlers.onOpen()
   await respond(120)
+  for (let i = 0; i < 3; i++) {
+    await vi.advanceTimersByTimeAsync(5000)
+    stream().send(heartbeat(120))
+  }
   const count = streams.length
   stream().handlers.onClose(1006)
   await vi.advanceTimersByTimeAsync(1000)

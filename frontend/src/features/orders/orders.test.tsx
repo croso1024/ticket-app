@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
@@ -6,7 +7,7 @@ import { MOCK_USERS } from '@/mocks/auth'
 import { api, errorResponse } from '@/mocks/http'
 import { renderApp } from '@/test/renderApp'
 import { server } from '@/test/server'
-import { placeOrder, startTicketing } from '@/test/ticketing'
+import { fromNow, placeOrder, startTicketing } from '@/test/ticketing'
 
 const payButton = () => screen.findByRole('button', { name: /付款 NT\$10,080/ })
 
@@ -103,7 +104,64 @@ test('付款沒有收到回應時，先重新取得訂單，不自動重送', as
   const { user } = renderApp(`/orders/${order.id}`)
   await user.click(await payButton())
   expect(await screen.findByText('付款處理中')).toBeInTheDocument()
+  // 已得知付款正在處理，不可再顯示無法連線
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(await screen.findByText('購票完成', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(payments).toBe(1)
+})
+
+test('付款沒有送達時，說明無法連線並可再試一次', async () => {
+  const { mock } = startTicketing()
+  server.use(http.post(api('/orders/:id/payments'), () => HttpResponse.error()))
+  const { user } = renderApp(`/orders/${placeOrder(mock).id}`)
+  await user.click(await payButton())
+  expect(await screen.findByRole('alert')).toHaveTextContent('無法連線到系統')
+  expect(await payButton()).toBeEnabled()
+})
+
+test('已在另一個分頁付款，之後付款失敗時，不留下過期的說明', async () => {
+  const { mock } = startTicketing()
+  mock.paymentResult = 'failed'
+  mock.paymentDelayMs = 300
+  const order = placeOrder(mock)
+  const { user } = renderApp(`/orders/${order.id}`)
+  const button = await payButton()
+  mock.startPayment(MOCK_USERS.user, order.id)
+  await user.click(button)
+  expect(await screen.findByText('付款失敗，可再試一次', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('離線時立即說明無法連線，恢復後不會自動付款', async () => {
+  const { mock } = startTicketing()
+  let payments = 0
+  server.use(
+    http.post(api('/orders/:id/payments'), () => {
+      payments += 1
+      return HttpResponse.error()
+    }),
+  )
+  const { user } = renderApp(`/orders/${placeOrder(mock).id}`)
+  const button = await payButton()
+  onlineManager.setOnline(false)
+  await user.click(button)
+  expect(await screen.findByRole('alert')).toHaveTextContent('無法連線到系統')
+  onlineManager.setOnline(true)
+  expect(payments).toBe(1)
+})
+
+test('電腦的時鐘不準時，倒數以伺服器時間計算', async () => {
+  const { mock } = startTicketing()
+  const order = placeOrder(mock)
+  // 伺服器比這台電腦快 1 小時，保留時間剩餘 100 秒
+  server.use(
+    http.get(api('/orders/:id'), () =>
+      HttpResponse.json({ ...order, hold_expires_at: fromNow(3700), server_time: fromNow(3600) }),
+    ),
+  )
+  renderApp(`/orders/${order.id}`)
+  expect(await screen.findByRole('timer')).toHaveTextContent(/^01:(40|39)$/)
 })
 
 test('訂單在其他地方被取消時，說明目前的狀態', async () => {

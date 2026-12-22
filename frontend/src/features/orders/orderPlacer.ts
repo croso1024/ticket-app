@@ -1,6 +1,6 @@
 import type { OrderRequest } from '@/api/orders'
 import { hasCode, isSystemError } from '@/api/errors'
-import type { Order } from '@/api/types'
+import type { Order, OrderContent } from '@/api/types'
 
 /** 前一次沒有收到結果的請求，後來發現已經成功。 */
 export class PreviousOrderFound extends Error {
@@ -14,15 +14,17 @@ export class PreviousOrderFound extends Error {
 
 export interface OrderPlacerDependencies {
   send: (body: OrderRequest, idempotencyKey: string) => Promise<Order>
-  /** 重新取得自己在此活動的訂單編號。 */
-  fetchOrderIds: () => Promise<number[]>
+  /** 重新取得自己在此活動的訂單。 */
+  fetchOrders: () => Promise<OrderContent[]>
   wait: (milliseconds: number) => Promise<void>
   createKey: () => string
 }
 
 interface Attempt {
   key: string
-  content: string
+  body: OrderRequest
+  /** 曾經沒有收到明確的結果，因此訂單可能已經建立。 */
+  isUncertain: boolean
   /** 送出前已知的訂單，用於判斷之後出現的訂單是否由這次請求建立。無法得知時為 `null`。 */
   knownOrderIds: readonly number[] | null
 }
@@ -53,32 +55,43 @@ export class OrderPlacer {
     knownOrderIds: readonly number[] | null,
     onUncertain: () => void = () => undefined,
   ): Promise<Order> {
-    const content = contentOf(body)
-    if (this.unresolved !== null && this.unresolved.content !== content) {
+    if (this.unresolved !== null && contentOf(this.unresolved.body) !== contentOf(body)) {
       await this.resolvePrevious(this.unresolved)
     }
-    this.unresolved ??= { key: this.dependencies.createKey(), content, knownOrderIds }
+    const attempt = (this.unresolved ??= {
+      key: this.dependencies.createKey(),
+      body,
+      isUncertain: false,
+      knownOrderIds,
+    })
     try {
-      const order = await this.sendUntilResolved(body, this.unresolved.key, onUncertain)
+      const order = await this.sendUntilResolved(attempt, () => {
+        attempt.isUncertain = true
+        onUncertain()
+      })
       this.unresolved = null
       return order
     } catch (error) {
-      if (!isUncertain(error)) this.unresolved = null
+      // 這兩種錯誤在檢查 key 之前就被拒絕，不能說明前一次的結果
+      const isRejectedEarly = hasCode(error, 'unauthenticated', 'forbidden')
+      if (!isUncertain(error) && !(isRejectedEarly && attempt.isUncertain)) this.unresolved = null
       throw error
     }
   }
 
   private async resolvePrevious(previous: Attempt): Promise<void> {
-    const orderIds = await this.dependencies.fetchOrderIds()
+    const orders = await this.dependencies.fetchOrders()
     this.unresolved = null
     const known = previous.knownOrderIds
-    const created = known && orderIds.find((id) => !known.includes(id))
-    if (created) throw new PreviousOrderFound(created)
+    // 不知道送出前有哪些訂單時改為比對內容，寧可請使用者確認，也不重複鎖定
+    const created = orders.find((order) =>
+      known ? !known.includes(order.id) : isSameSelection(order, previous.body),
+    )
+    if (created) throw new PreviousOrderFound(created.id)
   }
 
   private async sendUntilResolved(
-    body: OrderRequest,
-    key: string,
+    { body, key }: Attempt,
     onUncertain: () => void,
   ): Promise<Order> {
     let confirmations = 0
@@ -104,6 +117,13 @@ export class OrderPlacer {
 /** 無法得知訂單是否已經建立。 */
 export function isUncertain(error: unknown): boolean {
   return hasCode(error, 'idempotency_in_progress') || isSystemError(error)
+}
+
+function isSameSelection({ items }: OrderContent, body: OrderRequest): boolean {
+  return 'seat_ids' in body
+    ? items.length === body.seat_ids.length &&
+        items.every((item) => body.seat_ids.includes(item.seat_id))
+    : items.length === body.quantity && items.every((item) => item.zone_code === body.zone_code)
 }
 
 /** 座位的順序不同時仍視為相同內容，與後端的規則一致（B18）。 */

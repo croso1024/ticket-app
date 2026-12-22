@@ -9,11 +9,28 @@ import random
 import httpx
 import pytest
 
-from app.callbacks import CallbackDispatcher, Payment, create_http_client, occurs
+from app.callbacks import (
+    MAX_CONCURRENT_CALLBACKS,
+    MAX_IDLE_CONNECTIONS,
+    CallbackDispatcher,
+    Payment,
+    create_http_client,
+    occurs,
+)
 from app.logs import ServiceLogger
 from tests.support import CallbackReceiver, FakeSleep, make_settings, wait_until_idle
 
 PAYMENT = Payment(payment_id=9001, amount=10080, request_id="9f2c41d87b3e4a5f8c6d1e2f3a4b5c6d")
+
+
+def header_value(head: bytes, name: bytes) -> bytes:
+    """由原始的請求標頭取得指定欄位的值。"""
+    [value] = [
+        line.split(b":", 1)[1].strip()
+        for line in head.split(b"\r\n")
+        if line.lower().startswith(name + b":")
+    ]
+    return value
 
 
 class Harness:
@@ -206,6 +223,53 @@ async def test_concurrent_sends_are_limited():
     await wait_until_idle(harness.dispatcher)
     assert total == 500
     assert peak == 7
+
+
+async def test_surplus_connections_are_closed_after_a_burst():
+    """平台停頓後恢復時，不可保留所有連線，否則連線池的掃描會占滿 CPU。"""
+    release = asyncio.Event()
+    all_received = asyncio.Event()
+    received = 0
+    open_connections = 0
+
+    async def stalled_receiver(reader, writer):
+        nonlocal received, open_connections
+        open_connections += 1
+        try:
+            while True:
+                head = await reader.readuntil(b"\r\n\r\n")
+                await reader.readexactly(int(header_value(head, b"content-length")))
+                received += 1
+                if received == MAX_CONCURRENT_CALLBACKS:
+                    all_received.set()
+                await release.wait()
+                writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            open_connections -= 1
+            writer.close()
+
+    server = await asyncio.start_server(stalled_receiver, "127.0.0.1", 0, backlog=1024)
+    port = server.sockets[0].getsockname()[1]
+    async with server, create_http_client() as client:
+        harness = Harness(client=client, callback_url=f"http://127.0.0.1:{port}/callback")
+        for number in range(MAX_CONCURRENT_CALLBACKS):
+            await harness.dispatcher.schedule(Payment(number + 1, 100, f"req-{number}"))
+        async with asyncio.timeout(5):
+            await all_received.wait()
+        # 停頓期間仍可同時送出到上限
+        assert open_connections == MAX_CONCURRENT_CALLBACKS
+
+        release.set()
+        await wait_until_idle(harness.dispatcher)
+        # 伺服器端得知連線關閉需要一點時間。沒有關閉時會在此逾時
+        async with asyncio.timeout(2):
+            while open_connections > MAX_IDLE_CONNECTIONS:  # noqa: ASYNC110 - 連線關閉時沒有可等待的通知
+                await asyncio.sleep(0.01)
+        assert open_connections > 0
+    assert [log["event"] for log in harness.logs] == ["callback_sent"] * MAX_CONCURRENT_CALLBACKS
 
 
 async def test_close_abandons_pending_callbacks():

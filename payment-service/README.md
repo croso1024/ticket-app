@@ -59,6 +59,7 @@ python -m venv .venv
 | 項目 | 值 | 位置 |
 |---|---|---|
 | 同時送出的回呼 | 100 | `app/callbacks.py` |
+| 保留的閒置連線 | 20 | `app/callbacks.py` |
 | 回呼逾時 | 5 秒 | `app/callbacks.py` |
 | 日誌緩衝 | 10,000 筆，滿了即捨棄新的日誌 | `app/logs.py` |
 | 日誌寫入 | 每秒或每滿 500 筆 | `app/logs.py` |

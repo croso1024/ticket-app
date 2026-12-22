@@ -9,6 +9,7 @@ from app.core.errors import AppError, ErrorCode
 from app.modules.auth.roles import Role
 from app.modules.auth.service import User
 from app.modules.events.models import CreateEventRequest, Event, SaleStatus
+from app.modules.seat_import.active import ensure_no_active_import
 
 # clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次
 _CLOCK = "(SELECT clock_timestamp() AS server_time) AS clock"
@@ -88,8 +89,8 @@ async def publish_event(
             return event, False
         if event.version != version:
             raise AppError(ErrorCode.VERSION_CONFLICT, details={"current_version": event.version})
-        # I1：匯入執行中不可發布。import_jobs 於第 6 項建立後，在此檢查並回覆 import_in_progress；
-        # 建立匯入 job 時也會鎖定活動，兩者不會交錯
+        # I1：建立匯入 job 時也會鎖定活動，兩者不會交錯
+        await ensure_no_active_import(connection, event_id)
         if event.sale_ends_at <= event.server_time:
             raise AppError(ErrorCode.SALE_PERIOD_ENDED)
         if not await _has_seats(connection, event_id):

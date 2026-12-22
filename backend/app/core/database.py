@@ -59,6 +59,27 @@ class Database:
                 connection = await stack.enter_async_context(self._autocommit_engine.connect())
             yield connection
 
+    @asynccontextmanager
+    async def session_lock(self, name: str) -> AsyncIterator[AsyncConnection | None]:
+        """以專用連線持有名為 `name` 的鎖，直到離開區塊。已被其他連線持有時得到 None，不等待。
+
+        程序被終止時連線隨之中斷，鎖自動釋放。以回傳的連線寫入資料，可保證寫入時仍持有鎖：
+        連線中斷會同時失去鎖與尚未提交的 transaction。
+        """
+        async with AsyncExitStack() as stack:
+            with _translate_connection_errors():
+                connection = await stack.enter_async_context(self._engine.connect())
+            try:
+                acquired = await connection.scalar(
+                    text("SELECT pg_try_advisory_lock(hashtextextended(:name, 0))"), {"name": name}
+                )
+                # 鎖屬於連線而不是 transaction，提交後仍持有
+                await connection.commit()
+                yield connection if acquired else None
+            finally:
+                # 歸還連線池時只會撤銷 transaction，不會釋放鎖，因此關閉連線
+                await connection.invalidate()
+
     async def ping(self) -> None:
         async with self.autocommit() as connection:
             await connection.execute(text("SELECT 1"))

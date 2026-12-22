@@ -35,6 +35,7 @@ async def get_event(event_id: ResourceId, user: CurrentUserDep, runtime: Runtime
     responses=documented_errors(
         ErrorCode.NOT_FOUND,
         ErrorCode.VERSION_CONFLICT,
+        ErrorCode.IMPORT_IN_PROGRESS,
         ErrorCode.SALE_PERIOD_ENDED,
         ErrorCode.EVENT_HAS_NO_SEATS,
     ),

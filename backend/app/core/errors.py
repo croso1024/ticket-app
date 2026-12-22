@@ -23,6 +23,8 @@ class ErrorCode(Enum):
     METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "此路徑不支援這個方法")
     EMAIL_ALREADY_REGISTERED = ("email_already_registered", 409, "此 email 已註冊")
     VERSION_CONFLICT = ("version_conflict", 409, "活動已被其他人修改，請重新取得後再試")
+    EVENT_ALREADY_PUBLISHED = ("event_already_published", 409, "活動已發布，無法執行此操作")
+    IMPORT_IN_PROGRESS = ("import_in_progress", 409, "座位匯入進行中，請等待完成")
     EVENT_HAS_NO_SEATS = ("event_has_no_seats", 409, "活動還沒有座位，無法發布")
     SALE_PERIOD_ENDED = ("sale_period_ended", 409, "售票結束時間已過，請先修改售票時間")
     SALE_NOT_OPEN = ("sale_not_open", 409, "目前不在售票期間")
@@ -42,6 +44,8 @@ class ErrorCode(Enum):
         422,
         "此 Idempotency-Key 已用於內容不同的請求",
     )
+    JOB_NOT_READY = ("job_not_ready", 409, "工作尚未完成，請稍後再試")
+    FILE_TOO_LARGE = ("file_too_large", 413, "檔案過大")
     PAYMENT_AMOUNT_MISMATCH = ("payment_amount_mismatch", 422, "金額與付款紀錄不同")
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
     INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")

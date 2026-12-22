@@ -242,11 +242,27 @@
 | `export_chunks` | job、分段序號、檔案內容 | job＋分段序號唯一；分段保存，下載時不需將整個檔案載入記憶體 |
 | `service_logs` | 時間、服務、副本、`request_id`、`parent_request_id`、層級、事件、內容 | 只新增；金流服務的資料庫帳號只有此表的新增權限 |
 
-每秒指標與告警的資料表，以及 `service_logs` 的其餘欄位，於 `docs/PLAN.md` 第 9 項定案。已確定的部分：
+每秒指標與告警的資料表於 `docs/PLAN.md` 第 9 項定案。已確定的部分：
 
 - **日誌**：存取日誌與其他日誌都寫入 `service_logs`，時間為各服務寫入當下的本機時間。
 - **每秒指標**：以「秒＋副本」為唯一鍵。每個 API 程序寫入自己的指標，查詢時再合併，不經過 worker，因此 worker 停止時仍能告警（M10）。
 - **副本**：以程序為單位，每次啟動產生新的識別碼。一個容器內有多個程序時，各自維持連線與計數。
+
+`service_logs` 的欄位，由 backend 的 migration 建立：
+
+| 欄位 | 型別 | 內容 |
+|---|---|---|
+| `id` | `bigint`，自動產生 | 寫入時不需提供 |
+| `logged_at` | `timestamptz` | 各服務寫入當下的本機時間 |
+| `service` | `text` | `api`、`worker`、`payment` |
+| `instance_id` | `text` | 副本的識別碼 |
+| `request_id` | `text`，可為空 | |
+| `parent_request_id` | `text`，可為空 | M13 |
+| `level` | `text` | `debug`、`info`、`warning`、`error` |
+| `event` | `text` | 事件名稱，使用 `snake_case` |
+| `payload` | `jsonb`，預設 `{}` | 其餘內容。不可包含密碼、登入憑證與簽章金鑰 |
+
+日誌先放在記憶體，再批次寫入。資料庫無法連線或緩衝已滿時捨棄，不影響服務；所有日誌同時輸出到標準輸出。
 
 **下訂單的保護**
 

@@ -13,6 +13,9 @@ COPY alembic.ini .
 COPY migrations ./migrations
 COPY app ./app
 
+# COPY 會保留主機上的權限，程式碼若以 umask 077 取得，下方的使用者就無法讀取
+RUN chmod -R a+rX /service
+
 RUN useradd --system --no-create-home ticket
 USER ticket
 

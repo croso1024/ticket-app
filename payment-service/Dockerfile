@@ -10,6 +10,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
+# COPY 會保留主機上的權限，程式碼若以 umask 077 取得，下方的使用者就無法讀取
+RUN chmod -R a+rX /service
+
 RUN useradd --system --no-create-home payment
 USER payment
 

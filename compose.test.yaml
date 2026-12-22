@@ -64,6 +64,7 @@ services:
       STACK_GATEWAY_URL: http://gateway
       STACK_PAYMENT_SERVICE_URL: http://payment-service:8000
       STACK_DATABASE_URL: postgresql://${POSTGRES_USER:-ticket_app}:${POSTGRES_PASSWORD:-ticket_app_dev}@postgres:5432/${POSTGRES_DB:-ticket_app}
+      TEST_USER_PASSWORD: ${TEST_USER_PASSWORD:-user-password}
     depends_on:
       postgres:
         condition: service_healthy

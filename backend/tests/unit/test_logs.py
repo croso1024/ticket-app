@@ -49,7 +49,8 @@ async def test_record_uses_request_id_of_current_context():
     assert (inside.request_id, inside.parent_request_id) == ("req-1", "req-0")
     assert inside.payload == {"order_id": 7}
     assert (outside.request_id, outside.parent_request_id) == (None, None)
-    assert [line["request_id"] for line in lines(stream)] == ["req-1", None]
+    # 標準輸出與資料庫的內容相同
+    assert lines(stream) == [json.loads(record.to_json()) for record in writer.records]
 
 
 async def test_records_are_written_in_batches():

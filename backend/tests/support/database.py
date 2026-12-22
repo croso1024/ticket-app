@@ -1,5 +1,6 @@
 """測試專用的資料庫。"""
 
+import asyncio
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
@@ -45,6 +46,19 @@ async def truncate_all(connection: asyncpg.Connection) -> None:
         FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'
     """)
     await connection.execute(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+
+
+async def wait_until_blocked(connection: asyncpg.Connection, count: int = 1) -> None:
+    """等到測試資料庫中有 `count` 個連線正在等待鎖，用來確認操作真的在排隊。"""
+    async with asyncio.timeout(10):
+        while (  # noqa: ASYNC110 - 等待的是資料庫的狀態，沒有可通知的事件
+            await connection.fetchval("""
+                SELECT count(*) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND datname = current_database()
+            """)
+            < count
+        ):
+            await asyncio.sleep(0.01)
 
 
 def with_database(url: str, name: str) -> str:

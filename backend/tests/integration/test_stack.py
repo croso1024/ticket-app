@@ -112,6 +112,25 @@ async def test_requests_are_distributed_to_both_replicas(gateway, stack_sql):
     assert replicas == 2
 
 
+async def test_logout_applies_to_every_replica(gateway):
+    """三種角色的測試帳號由初始化程序建立。登出後，不論請求分到哪個副本都立即失效。"""
+    credentials = {"email": "user@example.com", "password": os.environ["TEST_USER_PASSWORD"]}
+    response = await gateway.post("/api/v1/auth/login", json=credentials)
+    assert (response.status_code, response.json()["role"]) == (200, "user")
+    session = {"Cookie": f"session={gateway.cookies['session']}"}
+
+    async def statuses() -> set[int]:
+        async with httpx.AsyncClient(base_url=GATEWAY_URL, trust_env=False) as client:
+            responses = await asyncio.gather(
+                *(client.get("/api/v1/auth/me", headers=session) for _ in range(10))
+            )
+        return {response.status_code for response in responses}
+
+    assert await statuses() == {200}
+    assert (await gateway.post("/api/v1/auth/logout")).status_code == 204
+    assert await statuses() == {401}
+
+
 async def test_gateway_errors_use_the_common_format(gateway):
     too_large = await gateway.post("/api/v1/missing", content=b"x" * (2 * 1024 * 1024))
     assert (too_large.status_code, error_code(too_large)) == (413, "file_too_large")

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import text
 
 from app.api.app import create_app
+from app.api.authorization import public
 from tests.support.api import error_code, make_settings, running_api
 
 
@@ -98,7 +99,7 @@ async def failing_api(database_url):
             await connection.execute(text("SELECT 1 / 0"))
 
     for endpoint in (bug, pool_exhausted, connection_lost, sql_error):
-        app.add_api_route(f"/api/v1/{endpoint.__name__}", endpoint)
+        app.get(f"/api/v1/{endpoint.__name__}")(public("測試")(endpoint))
     async with running_api(settings, app) as api:
         yield api
 

@@ -4,8 +4,11 @@ import asyncpg
 import pytest
 
 from app.core.database import Database
+from app.modules.auth.roles import Role
 from app.setup.migrations import downgrade_schema, upgrade_schema
 from app.setup.payment_log_role import provision_payment_log_role
+from app.setup.seed_accounts import TEST_ACCOUNT_EMAILS, ensure_test_accounts
+from tests.support.api import make_settings, running_api
 from tests.support.database import (
     TEST_LOG_PASSWORD,
     TEST_LOG_ROLE,
@@ -95,3 +98,31 @@ async def test_every_migration_can_be_reverted(database_url):
             await upgrade_schema(connection)
     finally:
         await db.close()
+
+
+async def test_test_accounts_are_created_once(database_url, sql):
+    passwords = {role: f"{role}-password" for role in Role}
+    db = Database(database_url, application_name="tests", pool_size=1)
+    try:
+        async with db.transaction() as connection:
+            await ensure_test_accounts(connection, passwords)
+        # 之後在系統內修改的內容，不會因為重新啟動而還原
+        await sql.execute("UPDATE users SET is_active = false WHERE role = 'viewer'")
+        async with db.transaction() as connection:
+            await ensure_test_accounts(connection, {role: "changed-password" for role in Role})
+    finally:
+        await db.close()
+
+    rows = await sql.fetch("SELECT email, role, is_active FROM users ORDER BY id")
+    assert [tuple(row) for row in rows] == [
+        ("admin@example.com", "admin", True),
+        ("user@example.com", "user", True),
+        ("viewer@example.com", "viewer", False),
+    ]
+    async with running_api(make_settings(database_url)) as api:
+        for role in (Role.ADMIN, Role.USER):
+            response = await api.client.post(
+                "/auth/login",
+                json={"email": TEST_ACCOUNT_EMAILS[role], "password": passwords[role]},
+            )
+            assert (response.status_code, response.json()["role"]) == (200, role)

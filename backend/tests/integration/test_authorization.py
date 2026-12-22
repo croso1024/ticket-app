@@ -1,0 +1,227 @@
+"""系統性的授權測試：逐一檢查所有已註冊的路由，之後新增的端點會自動納入。
+
+預期值取自 docs/API.md 的端點表，而不是程式中的宣告，因此宣告寫錯也會失敗。
+這裡檢查登入與角色；建立者、訂單本人等物件層級的規則由各模組的測試負責。
+"""
+
+import re
+from dataclasses import dataclass
+
+import httpx
+import pytest
+from fastapi import APIRouter, FastAPI
+
+from app.api.app import API_PREFIX, create_app
+from app.api.authorization import (
+    SecuredRoute,
+    create_router,
+    ensure_routes_are_secured,
+    public,
+    registered_routes,
+    requires,
+    requires_login,
+)
+from app.modules.auth.roles import Role
+from tests.support.accounts import create_user, log_in
+from tests.support.api import error_code, make_settings, running_api
+from tests.support.api_spec import (
+    DocumentedEndpoint,
+    documented_endpoints,
+    documented_public_endpoints,
+)
+
+# 只用來列出路由，不會連線
+APP = create_app(make_settings("postgresql://unused@localhost/unused"))
+
+
+@dataclass(frozen=True)
+class RouteCase:
+    method: str
+    path: str
+
+    @property
+    def documented(self) -> DocumentedEndpoint | None:
+        return documented_endpoints().get((self.method, self.path))
+
+    @property
+    def is_public(self) -> bool:
+        return (self.method, self.path) in documented_public_endpoints()
+
+    @property
+    def url(self) -> str:
+        # 不存在的編號：通過角色檢查後得到 404 或 422，不會真的執行操作
+        return re.sub(r"\{\w+\}", "999999999", self.path)
+
+
+def route_cases(app: FastAPI) -> list[RouteCase]:
+    return [
+        RouteCase(method, registered.path.removeprefix(API_PREFIX))
+        for registered in registered_routes(app)
+        for method in sorted(registered.methods)
+    ]
+
+
+CASES = route_cases(APP)
+
+
+def each(cases: list[RouteCase]) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize("case", cases, ids=lambda case: f"{case.method} {case.path}")
+
+
+async def send_anonymously(client: httpx.AsyncClient, case: RouteCase) -> httpx.Response:
+    # 內容刻意不是合法的 JSON：沒有登入時必須在讀取內容之前就回覆 401，而不是 422
+    return await client.request(
+        case.method, case.url, content=b"{", headers={"Content-Type": "application/json"}
+    )
+
+
+def test_every_registered_route_is_listed():
+    """列舉結果必須包含 OpenAPI 的所有端點，避免升級 FastAPI 後默默漏掉一部分。"""
+    in_openapi = {
+        (method.upper(), path.removeprefix(API_PREFIX))
+        for path, operations in APP.openapi()["paths"].items()
+        for method in operations
+    }
+    listed = {(case.method, case.path) for case in CASES}
+    assert in_openapi
+    assert in_openapi <= listed
+    assert ("GET", "/health") in listed
+
+
+def test_public_list_matches_the_endpoint_tables():
+    """文件的兩處必須一致，否則下方的測試沒有可靠的依據。"""
+    from_tables = {key for key, item in documented_endpoints().items() if item.is_public}
+    assert documented_public_endpoints() - from_tables == {
+        ("GET", "/health"),
+        ("GET", "/docs"),
+        ("GET", "/openapi.json"),
+    }
+    assert from_tables <= documented_public_endpoints()
+
+
+@each(CASES)
+def test_route_declares_the_documented_access(case):
+    access = next(
+        registered.access
+        for registered in registered_routes(APP)
+        if registered.path == API_PREFIX + case.path and case.method in registered.methods
+    )
+    assert access is not None, "沒有宣告授權規則"
+    if case.is_public:
+        assert access.roles is None
+        return
+    assert case.documented is not None, "docs/API.md 沒有這個端點"
+    assert access.roles == case.documented.roles
+
+
+@each(CASES)
+async def test_anonymous_request_is_rejected_unless_listed_as_public(api, case):
+    response = await send_anonymously(api.client, case)
+    if case.is_public:
+        # 登入失敗也是 401，但 code 不同
+        assert response.status_code < 400 or error_code(response) != "unauthenticated"
+    else:
+        assert (response.status_code, error_code(response)) == (401, "unauthenticated")
+
+
+@pytest.mark.parametrize("role", Role)
+@each([case for case in CASES if not case.is_public])
+async def test_role_is_enforced(api, case, role):
+    user = await create_user(api, role)
+    client = await log_in(api, user)
+    assert case.documented is not None, "docs/API.md 沒有這個端點"
+    response = await client.request(case.method, case.url)
+    if role in case.documented.roles:
+        assert response.status_code not in (401, 403), response.text
+    else:
+        assert (response.status_code, error_code(response)) == (403, "forbidden")
+
+
+# 以下確認這些檢查本身有效：刻意寫錯時必須被發現
+
+
+async def undeclared():
+    return {}
+
+
+@public("測試")
+async def declared():
+    return {}
+
+
+def test_missing_declaration_fails_at_startup():
+    with pytest.raises(RuntimeError, match="沒有宣告授權規則"):
+        create_router().get("/undeclared")(undeclared)
+    app = create_app(make_settings("postgresql://unused@localhost/unused"))
+    with pytest.raises(RuntimeError, match="沒有宣告授權規則"):
+        app.get("/undeclared")(undeclared)
+
+
+def test_declaration_above_the_route_decorator_fails_at_startup():
+    # 順序寫反時，註冊路由的當下還沒有宣告
+    with pytest.raises(RuntimeError, match="沒有宣告授權規則"):
+
+        @requires_login
+        @create_router().get("/wrong-order")
+        async def wrong_order():
+            return {}
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_router_without_enforcement_fails_at_startup(nested):
+    """使用一般的 APIRouter 時，即使有宣告也不會執行檢查。"""
+    router = APIRouter()
+    router.get("/unenforced")(declared)
+    if nested:
+        outer = create_router()
+        outer.include_router(router)
+        router = outer
+    app = FastAPI(openapi_url=None)
+    app.router.route_class = SecuredRoute
+    app.include_router(router, prefix="/api")
+    with pytest.raises(RuntimeError, match="/api/unenforced"):
+        ensure_routes_are_secured(app)
+
+
+def test_duplicate_declaration_is_rejected():
+    with pytest.raises(ValueError, match="重複宣告"):
+        requires(Role.ADMIN)(requires_login(lambda: None))
+
+
+def test_new_routes_are_included_automatically():
+    app = create_app(make_settings("postgresql://unused@localhost/unused"))
+    router = create_router(prefix="/reports")
+
+    @router.get("/{report_id}")
+    @requires(Role.ADMIN)
+    async def new_endpoint(report_id: int):
+        return {}
+
+    app.include_router(router, prefix=API_PREFIX)
+    [added] = set(route_cases(app)) - set(CASES)
+    assert (added.method, added.url) == ("GET", "/reports/999999999")
+    # 不在文件中，因此 test_route_declares_the_documented_access 會失敗
+    assert added.documented is None
+    assert not added.is_public
+
+
+async def test_large_body_is_not_read_before_authorization(database_url):
+    """未登入的人不能讓後端接收大檔案。"""
+    settings = make_settings(database_url)
+    app = create_app(settings)
+
+    @app.post("/api/v1/upload")
+    @requires(Role.USER)
+    async def upload(body: dict):
+        return {}
+
+    received = []
+
+    async def body():
+        received.append("第一段")
+        yield b"{"
+
+    async with running_api(settings, app) as api:
+        response = await api.client.post("/upload", content=body())
+    assert error_code(response) == "unauthenticated"
+    assert received == []

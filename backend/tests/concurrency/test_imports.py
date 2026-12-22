@@ -1,6 +1,8 @@
 """匯入在同時操作、多個 worker 與程序被終止時的行為。"""
 
 import asyncio
+import threading
+import time
 from collections import Counter
 
 import asyncpg
@@ -295,7 +297,9 @@ async def test_losing_the_connection_also_loses_the_seats(sql, owner, draft, wor
         """)
         assert terminated == 1
         await wait_until_equal(lambda: held_locks(sql), 0)
-        assert await run_task(second, TASK_NAME)
+        # 第一個 worker 的 transaction 若仍存在，這裡會一直等待活動的鎖
+        async with asyncio.timeout(10):
+            assert await run_task(second, TASK_NAME)
         gate.release()
         with pytest.raises(Exception):  # noqa: B017 - 依中斷的時間點，可能是不同的連線錯誤
             await running
@@ -334,14 +338,17 @@ async def test_parsing_stops_with_the_worker(owner, draft, workers, monkeypatch)
     first, _ = workers
     await create_import(owner, draft, VALID)
     seen = {}
+    finished = threading.Event()
     loop = asyncio.get_running_loop()
     parsing = asyncio.Event()
 
     def slow_parse(content, file_format, zones, progress):
-        seen["progress"] = progress
         loop.call_soon_threadsafe(parsing.set)
-        while not progress.should_stop:
-            pass
+        deadline = time.monotonic() + 5
+        while not progress.should_stop and time.monotonic() < deadline:
+            time.sleep(0.01)
+        seen["stopped"] = progress.should_stop
+        finished.set()
         raise jobs.InvalidFileError("stopped")
 
     monkeypatch.setattr(jobs, "parse_file", slow_parse)
@@ -351,7 +358,8 @@ async def test_parsing_stops_with_the_worker(owner, draft, workers, monkeypatch)
     running.cancel()
     with pytest.raises(asyncio.CancelledError):
         await running
-    assert seen["progress"].should_stop
+    assert await asyncio.to_thread(finished.wait, 10)
+    assert seen["stopped"]
 
 
 @pytest.mark.parametrize(

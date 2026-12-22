@@ -213,7 +213,7 @@
 | `orders` | 活動、使用者、狀態、小計、服務費、總額、鎖位期限 | 總額 = 小計 + 服務費；以外鍵阻止刪除有訂單的活動（E4） |
 | `order_items` | 訂單、座位、當時票價 | 訂單＋座位唯一；取消或逾時後仍保留 |
 | `purchase_quotas` | 使用者、活動、已占用張數 | 使用者＋活動唯一；張數限制在 0～4 |
-| `payments` | 訂單、金額、狀態、下次重試時間 | 一筆訂單最多一筆 `processing` 或 `succeeded` |
+| `payments` | 訂單、金額、狀態、下次重試時間、付款請求的 `request_id` | 一筆訂單最多一筆 `processing` 或 `succeeded` |
 | `idempotency_keys` | 使用者、key、內容雜湊、回應結果 | 使用者＋key 唯一 |
 | `seat_events` | 活動、序號、座位、新狀態、座位 `version` | 活動＋序號唯一；序號在編號前為空 |
 | `import_jobs` | 活動、檔案內容與雜湊、模式、狀態、進度 | 同一活動最多一個進行中的 job（I6） |
@@ -257,6 +257,77 @@
 - 代價是增加約 0.1 秒延遲；worker 停止時畫面暫停更新，售票不受影響，重啟後補上。
 - 同一座位的事件在持有座位鎖時寫入，因此先後順序不會錯。客戶端以座位 `version` 忽略較舊的事件。
 - 題目要求批次寫入（L98）。座位事件以「每筆交易一次寫入多列」處理，不跨交易累積，否則會違反 M5。
+
+### 共用介面
+
+**API 通則**
+
+- 路徑以 `/api/v1` 開頭，欄位使用 `snake_case`，時間為 UTC 的 ISO 8601，金額為整數元。
+- 列表回傳 `items` 與 `next_cursor`，不使用頁碼，避免持續寫入時重複或遺漏。
+- `request_id` 一律由 Nginx 產生，不採用客戶端傳入的值，並放在 `X-Request-ID` 回應標頭。
+- 監控、告警、匯入與匯出進度由前端每秒以 HTTP 查詢；WebSocket 只用於座位圖。查看監控的人數少，且指標每秒才產生一筆，不需另外處理訂閱與重連。
+
+**錯誤格式**
+
+```json
+{
+  "error": {
+    "code": "purchase_limit_exceeded",
+    "message": "每人每場活動最多購買 4 張",
+    "request_id": "9f2c…",
+    "details": { "limit": 4, "remaining": 1 }
+  }
+}
+```
+
+前端只依 `code` 判斷。未採用 RFC 9457，因為其 `title` 與 `status` 在此大多重複。
+
+| 狀態碼 | 使用時機 | `code` |
+|---|---|---|
+| 400 | 下單時缺少 idempotency key | `idempotency_key_required` |
+| 401 | 未登入或憑證失效 | `unauthenticated` |
+| 403 | 角色或身分不允許 | `forbidden` |
+| 404 | 不存在，或無權得知其存在（他人的訂單、草稿） | `not_found` |
+| 409 | 與目前狀態衝突 | `seats_unavailable`、`purchase_limit_exceeded`、`sale_not_open`、`order_expired`、`payment_in_progress`、`version_conflict`、`idempotency_in_progress` |
+| 413 | 檔案過大 | `file_too_large` |
+| 422 | 欄位錯誤，或相同 key 但內容不同 | `validation_failed`、`idempotency_key_reused` |
+| 5xx | 系統錯誤，只有這類計入錯誤率（M2） | `internal_error` |
+
+`code` 可隨功能增加，既有的 `code` 不改變意義。
+
+**即時座位圖**
+
+座位資料分成兩支 API：座位配置（區域、排、號）發布後不變，可以快取；座位狀態回傳目前序號 `seq` 與每個座位的狀態、`version`。`seq` 與座位狀態必須取自同一個資料庫快照。
+
+```json
+{ "type": "seats", "from_seq": 101, "to_seq": 103,
+  "changes": [{ "seat_id": 501, "status": "held", "version": 4 }] }
+{ "type": "heartbeat", "seq": 103 }
+{ "type": "resync" }
+```
+
+一則 `seats` 訊息可合併多筆變化，同一座位只保留最新狀態。客戶端規則：
+
+1. 先建立連線並暫存事件，再取得座位狀態，最後套用序號較新的事件；座位 `version` 較舊的變化忽略。
+2. `from_seq` 不等於「上次序號 + 1」時，代表漏了事件，重新取得座位狀態。
+3. `heartbeat` 每 5 秒一次，`seq` 與本地不同時同樣重新取得，用於發現最後一則訊息遺失。
+4. 收到 `resync` 代表緩衝已滿（R3），隨機等待 0～2 秒後重新取得，避免所有人同時湧入。
+
+憑證失效時以關閉代碼 `4401` 中斷，前端導向登入頁；其他原因的斷線則自動重連。
+
+**模擬金流**
+
+| 方向 | 介面 | 內容 |
+|---|---|---|
+| 平台 → 金流 | `POST /payments` | `payment_id`、`amount`、`request_id`，立即回覆 202 |
+| 金流 → 平台 | `POST /api/v1/payments/callback` | `payment_id`、`status`（`succeeded` 或 `failed`）、`amount`、`request_id` |
+| 平台 → 金流 | `GET /payments/{payment_id}` | 查詢結果（B21） |
+| 平台 → 金流 | `POST /payments/{payment_id}/refund` | 退款，可重複呼叫 |
+
+- 回呼經由公開的 Gateway 進入，必須帶有對原始內容計算的 HMAC-SHA256 簽章，並核對金額。金流服務只開放於 Docker 內部網路。
+- 重複的通知一律回覆 200，不重複處理。因此簽章不含時間戳，重送舊通知沒有額外影響。
+- 金流服務不重送通知，遺失時由主動查詢補上（B21），不需記錄送達狀態。
+- 回呼經過 Nginx 會得到新的 `request_id`，因此內容帶回付款請求的 `request_id`，並存於 `payments`，使日誌能串接完整流程。
 
 ## 三、設計問答
 

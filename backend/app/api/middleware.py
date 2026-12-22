@@ -1,5 +1,6 @@
 """所有請求共用的處理：request_id、存取日誌、未預期的錯誤。"""
 
+import asyncio
 import re
 import time
 import uuid
@@ -10,7 +11,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.responses import error_response
 from app.core.context import RequestContext, bind_context
-from app.core.database import is_database_unavailable
+from app.core.database import describe_unavailable, is_database_unavailable
 from app.core.errors import ErrorCode
 from app.core.logs import ServiceLogger, format_exception
 
@@ -73,6 +74,12 @@ class RequestContextMiddleware:
                 # 已開始回應，無法再改為錯誤格式，只能讓伺服器中斷連線
                 raise
             await error_response(code)(scope, receive, send_with_headers)
+        except asyncio.CancelledError:
+            # 停止服務時，超過等待上限的請求會被取消
+            if status_code is None:
+                response = error_response(ErrorCode.SERVICE_UNAVAILABLE)
+                await response(scope, receive, send_with_headers)
+            raise
         finally:
             if scope["path"] not in self._unlogged_paths:
                 self._log_access(logs, scope, context, status_code, started)
@@ -80,7 +87,7 @@ class RequestContextMiddleware:
     @staticmethod
     def _log_unhandled(logs: ServiceLogger, error: Exception) -> ErrorCode:
         if is_database_unavailable(error):
-            logs.error("database_unavailable", error_type=type(error).__name__)
+            logs.error("database_unavailable", error_type=describe_unavailable(error))
             return ErrorCode.SERVICE_UNAVAILABLE
         logs.error(
             "unhandled_exception",
@@ -97,7 +104,7 @@ class RequestContextMiddleware:
         status_code: int | None,
         started: float,
     ) -> None:
-        # 沒有狀態碼代表客戶端在回應前中斷，或程序正在停止
+        # 沒有狀態碼代表在回應前就中斷
         log = logs.error if status_code is not None and status_code >= 500 else logs.info
         log(
             "http_request",

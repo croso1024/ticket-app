@@ -1,6 +1,7 @@
 """request_id、存取日誌、共同的錯誤格式與健康檢查。"""
 
 import asyncio
+import inspect
 import json
 import re
 
@@ -9,7 +10,7 @@ from fastapi import Request
 from sqlalchemy import text
 
 from app.api.app import create_app
-from app.api.authorization import public
+from app.api.authorization import public, registered_routes
 from app.api.responses import parse_body
 from app.api.schemas import RequestBody, StrictInteger
 from app.core.errors import AppError, ErrorCode
@@ -25,6 +26,17 @@ async def test_health_reports_unreachable_database():
     # port 1 沒有服務，連線會立即被拒絕
     settings = make_settings("postgresql://user:password@127.0.0.1:1/ticket_test")
     async with running_api(settings) as api:
+        response = await api.client.get("/health")
+    assert (response.status_code, error_code(response)) == (503, "service_unavailable")
+
+
+async def test_health_does_not_wait_for_a_stuck_database(api, monkeypatch):
+    async def stuck():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(api.runtime.db, "ping", stuck)
+    monkeypatch.setattr("app.api.health.DATABASE_TIMEOUT_SECONDS", 0.05)
+    async with asyncio.timeout(2):
         response = await api.client.get("/health")
     assert (response.status_code, error_code(response)) == (503, "service_unavailable")
 
@@ -79,6 +91,20 @@ async def test_access_log_is_saved(api, sql):
         "error_code": "not_found",
         "user_id": None,
     }
+
+
+def test_nothing_runs_in_the_thread_pool():
+    """一般函式的端點與 dependency 會交給 thread pool，每個請求都多一次切換，尖峰時還會排隊。"""
+
+    def calls(dependant):
+        yield dependant.call
+        for inner in dependant.dependencies:
+            yield from calls(inner)
+
+    app = create_app(make_settings("postgresql://unused@localhost/unused"))
+    found = {call for item in registered_routes(app) for call in calls(item.route.dependant)}
+    assert len(found) > 5
+    assert [call for call in found if not inspect.iscoroutinefunction(call)] == []
 
 
 async def test_openapi_describes_the_actual_error_format(api):
@@ -169,6 +195,15 @@ async def failing_api(database_url):
         async with app.state.runtime.db.transaction() as connection:
             await connection.execute(text("SELECT pg_terminate_backend(pg_backend_pid())"))
 
+    # 與資料庫無關的逾時與連線錯誤，不可視為資料庫無法使用
+    async def unrelated_timeout():
+        async with asyncio.timeout(0.01):
+            await asyncio.sleep(60)
+
+    async def unrelated_connection_error():
+        async with app.state.runtime.db.transaction():
+            raise ConnectionResetError
+
     async def sql_error():
         async with app.state.runtime.db.transaction() as connection:
             await connection.execute(text("SELECT 1 / 0"))
@@ -193,6 +228,8 @@ async def failing_api(database_url):
         bug,
         pool_exhausted,
         connection_lost,
+        unrelated_timeout,
+        unrelated_connection_error,
         sql_error,
         constraint_violated,
         wrong_parameter_type,
@@ -207,6 +244,8 @@ async def failing_api(database_url):
     [
         ("/bug", "RuntimeError", 500, "internal_error"),
         ("/sql_error", "DataError", 500, "internal_error"),
+        ("/unrelated_timeout", "TimeoutError", 500, "internal_error"),
+        ("/unrelated_connection_error", "ConnectionResetError", 500, "internal_error"),
         ("/pool_exhausted", "TimeoutError", 503, "service_unavailable"),
         ("/connection_lost", "OperationalError", 503, "service_unavailable"),
     ],

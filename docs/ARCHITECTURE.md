@@ -1,28 +1,25 @@
 # 系統架構
 
-> 狀態：元件職責已定；狀態機已定（見 `DESIGN.md` 第二節）；各元件的選型與資料模型尚未決定。
+> 狀態：元件職責已定；狀態機與選型已定（見 `DESIGN.md` 第二節）；資料模型尚未決定。
 
 ## 元件與資料流
 
 ```mermaid
 flowchart TB
-    Browser["Web UI<br/>搶票 / 監控後台"]
-    Gateway["Gateway<br/>統一入口、分流"]
+    Browser["Web UI（React）<br/>搶票 / 監控後台"]
+    Gateway["Gateway（Nginx）<br/>統一入口、分流"]
     API["API Service x N<br/>FastAPI"]
     Worker["Workers<br/>背景工作"]
     Payment["Mock Payment<br/>模擬金流"]
-    Broker["Broker / Cache"]
-    DB[("Database<br/>唯一真實來源")]
+    DB[("PostgreSQL<br/>唯一真實來源")]
 
     Browser -->|HTTP / 即時連線| Gateway
     Gateway --> API
-    API -->|交易| DB
-    API <-->|廣播、快取| Broker
+    API -->|交易、定時讀取座位事件| DB
     API -->|建立付款| Payment
     Payment -->|付款結果回呼| Gateway
     Worker -->|查詢付款結果、退款| Payment
     Worker -->|匯入、逾時釋放、指標| DB
-    Worker -->|發送事件| Broker
 ```
 
 ## 元件職責
@@ -31,17 +28,16 @@ flowchart TB
 |---|---|---|
 | Web UI | 即時座位圖、購票流程、監控與管理頁 | 不影響資料正確性 |
 | Gateway | 統一入口、分流到多個 API 副本、產生 `request_id` | 無法使用服務，資料不受影響 |
-| API Service | 驗證、授權、業務規則、交易、維持即時連線 | 其他副本接手 |
+| API Service | 驗證、授權、業務規則、交易、維持即時連線、讀取並推送座位事件 | 其他副本接手 |
 | Database | 訂單、座位、額度、job、日誌、指標 | 停止交易 |
-| Broker / Cache | 跨副本廣播、短期快取 | 畫面延遲或過時，**不可賣錯票** |
-| Workers | 匯入、逾時釋放、付款結果查詢、退款、事件發送、指標聚合、告警 | 工作延後，重啟後接續 |
+| Workers | 匯入、逾時釋放、付款結果查詢、退款、指標聚合、告警 | 工作延後，重啟後接續 |
 | Mock Payment | 獨立服務，以非同步回呼通知結果，並提供查詢與退款端點；可模擬延遲、重複與失敗；不保存付款紀錄 | 付款中的訂單最後逾時；恢復後由背景工作查詢結果並補退款 |
 
 另有一次性的初始化程序，負責建立資料表與三種角色的測試帳號。
 
 ## 架構原則
 
-1. **正確性只依賴 Database。** Broker 的資料全部遺失時，系統仍須正確。
+1. **正確性只依賴 Database。** API 與 worker 的記憶體內容全部遺失時，系統仍須正確。
 2. **API Service 不保存狀態**，任何請求都可由任何副本處理。
 3. **背景工作可重複執行**，中途被終止後能由其他 worker 接手。
 4. **狀態變更與待發送事件在同一個 transaction 寫入**，避免資料已改但通知遺失。
@@ -59,6 +55,7 @@ flowchart TB
 | 告警規則與指標收集分離 | 新增告警規則 |
 | 配位邏輯集中在單一位置 | 連號座位等配位策略 |
 | 金流透過單一介面呼叫 | 替換為其他金流服務 |
+| 座位事件的來源集中於單一介面 | 副本數增加時改用 Redis 等 Broker |
 
 ## 資料夾對應
 

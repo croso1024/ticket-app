@@ -4,7 +4,8 @@
 
 | 工具 | 用途 |
 |---|---|
-| Claude Code | 需求整理、架構討論、專案框架與文件初稿 |
+| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～3 項的程式碼與測試 |
+| Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼 |
 
 ## AI 產生的程式碼錯誤
 
@@ -12,3 +13,15 @@
 
 | # | 位置 | 錯誤內容 | 如何發現 | 如何修正 | Commit |
 |---|---|---|---|---|---|
+| 1 | `backend/tests/concurrency/test_events.py` 的 `test_simultaneous_publishing_takes_effect_once` | 以 `asyncio.gather` 同時送出多個請求，看似併發，實際上卻是依序執行：連線池剛啟動時只有一條連線，第一個請求在其他請求連上資料庫之前就已完成。測試因此永遠通過，無法證明保護有效 | 逐一移除保護機制後重跑測試，移除活動的鎖之後，此測試仍然通過 | 新增 `warm_up()`，送出請求前先建立連線池的所有連線。修正後再移除鎖，測試即失敗。同時註冊的測試也一併加上 | 提交前修正，`9f49a85`、`d604c2b` |
+| 2 | `backend/tests/integration/test_request_handling.py` 模擬系統錯誤的路由 | 以 lambda 註冊 async 函式，函式沒有被 await，路由固定以 `TypeError` 失敗。兩個案例的預期結果剛好是 500，因此在沒有測到目標錯誤的情況下通過 | 同一組的另外兩個案例預期為 503，實際得到 500 | 改為一般的註冊方式，並核對日誌的 `error_type`，確認發生的是預期的錯誤 | 提交前修正，`2fb3f7b` |
+| 3 | `infra/gateway/nginx.conf` 的錯誤頁面 | 以 named location 產生共同的錯誤格式。網址無法解析時（例如 `GET /%zz`）沒有可用的 URI，Nginx 改為回覆預設的 500 HTML 頁面，不符合共同格式，狀態碼也錯誤 | 對實際執行的 Gateway 送出格式錯誤的請求 | 改用帶有 `internal` 的一般路徑，並加入整合測試 `test_malformed_request_uses_the_common_format` | 提交前修正，`bfeb525` |
+| 4 | `backend/app/modules/events/service.py` 的 `lock_event` | 以 `FOR UPDATE` 鎖定活動。新增訂單的外鍵檢查需要 `FOR KEY SHARE`，兩者衝突，會讓發布與修改活動等操作擋住同一活動的所有下單 | 撰寫時重新檢查與第 4 項的互動，之後以兩條連線實際重現：`FOR UPDATE` 會擋住新增子資料列，`FOR NO KEY UPDATE` 不會 | 改用 `FOR NO KEY UPDATE`，彼此仍互斥，但不影響外鍵檢查 | 提交前修正，`58ddccb` |
+| 5 | `backend/app/api/middleware.py`、`backend/app/worker/runner.py` 記錄例外的方式 | 直接記錄完整的 traceback。PostgreSQL 違反限制時，錯誤的 `DETAIL` 會列出整列資料，可能把密碼雜湊與 email 寫入日誌；SQLAlchemy 的 `hide_parameters` 只隱藏參數，不包含此內容。第一次修正仍不完整：asyncpg 檢查參數失敗時使用相同的例外類型，訊息包含參數值 | sub-agent 檢查授權時，在測試資料庫加上限制後重現；第一次修正的遺漏由新增的測試發現 | 新增 `format_exception`，只保留 SQLSTATE、伺服器的主要訊息與限制名稱，其餘省略 | `a0fed5d` |
+| 6 | `backend/app/api/authorization.py` 的啟動檢查，以及 `test_authorization.py` | 檢查只在建立應用程式時執行一次，且列舉不到 FastAPI 以 `frontend()` 提供的靜態檔案；沒有 HTTP 方法的路由不會產生測試。金流回呼即使完全沒有驗證簽章，授權測試也會通過 | sub-agent 刻意以各種方式註冊不受保護的路由，確認測試仍全部通過 | 啟動時再檢查一次並拒絕靜態檔案；測試遇到沒有方法的路由時直接失敗；文件標示「簽章」的端點必須回覆 `invalid_signature` | `636c78f` |
+| 7 | `infra/gateway/nginx.conf` 的存取日誌 | 使用 `$uri` 與 `$request_method`。產生錯誤回應時會在內部轉址，兩者因此改變，413 的 `POST /api/v1/auth/login` 被記錄為 `GET /_gateway_errors/413`，看不出是哪個端點失敗 | sub-agent 對照規格時，比對送出的請求與實際的日誌 | 改由原始的請求取得方法與路徑 | `2ce4fea` |
+| 8 | `backend/app/core/config.py` 的允許來源 | `GATEWAY_PORT=80` 時，預設清單為 `http://localhost:80`，但瀏覽器會省略預設的 port，因此所有來自網頁的請求都被拒絕 | sub-agent 以相同設定重現 | 讀取設定時移除 `http` 的 80 與 `https` 的 443 | `0108436` |
+| 9 | `backend/app/core/logs.py` 的 `flush` | 沒有考慮同時呼叫。背景工作已取走緩衝、尚未寫入完成時，第二個呼叫者看到空的緩衝便回報完成；兩者都有資料時會共用同一條連線而互相衝突，兩批日誌都遺失。正式執行時只有一個呼叫者，但會造成測試偶爾失敗 | sub-agent 在高負載下重複執行測試，40 次失敗 1 次，再以固定的順序重現 | 以 `asyncio.Lock` 依序執行，並新增固定順序的測試 | `7f88a70` |
+| 10 | `backend/app/worker/runner.py` | 只攔截 `Exception`，也沒有觀察各工作的迴圈是否已結束。工作內出現 `CancelledError` 時，該迴圈悄悄停止，程序仍正常執行，Docker 不會重啟，也沒有任何日誌 | sub-agent 讓一種工作等待已取消的 task，確認該工作停止而其他工作繼續 | 任一迴圈意外結束時記錄錯誤並結束程序，由 Docker 重新啟動 | `80a17e4` |
+| 11 | `backend/app/api/dependencies.py`、`authorization.py` | 兩個只讀取屬性的 dependency 使用一般函式，FastAPI 會交給 thread pool 執行，每個請求多兩次切換 | sub-agent 比較修改前後的吞吐量，每個請求的 CPU 約減少三成 | 改為 async，並新增測試禁止端點與 dependency 使用一般函式 | `c1604af` |
+| 12 | `backend/app/core/database.py` 的 `is_database_unavailable` | 將所有 `TimeoutError` 與 `ConnectionError` 都視為資料庫無法使用。與資料庫無關的錯誤會回覆 503，且日誌沒有 traceback，會誤導排查方向 | sub-agent 在端點內丟出無關的逾時後重現 | 只轉換取得連線時的錯誤。修改後連續強制終止資料庫 3 次，仍只出現 503，沒有未預期的 500 | `bbfecc3` |

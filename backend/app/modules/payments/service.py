@@ -17,6 +17,7 @@ from app.modules.orders import seats, state
 from app.modules.orders.models import Order, OrderStatus, PaymentStatus
 from app.modules.orders.queries import can_see, get_order
 from app.modules.payments.gateway import PaymentGatewayError, PaymentResult
+from app.modules.payments.refunds import request_refund
 from app.runtime import Runtime
 
 
@@ -149,17 +150,4 @@ async def _finish_payment(
     await connection.execute(
         text("UPDATE payments SET status = :status, next_attempt_at = NULL WHERE id = :id"),
         {"id": payment_id, "status": status},
-    )
-
-
-async def request_refund(connection: AsyncConnection, payment_id: int) -> None:
-    """記錄需要退款，由背景工作執行（B20）。呼叫端必須已鎖定訂單，並確認尚未要求退款。"""
-    await connection.execute(
-        text("""
-            UPDATE payments
-            SET status = 'refund_pending', next_attempt_at = clock_timestamp(),
-                refund_requested_at = clock_timestamp()
-            WHERE id = :id
-        """),
-        {"id": payment_id},
     )

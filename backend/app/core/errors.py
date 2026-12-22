@@ -31,6 +31,11 @@ class ErrorCode(Enum):
     ORDER_EXPIRED = ("order_expired", 409, "訂單已逾時，請重新選擇座位")
     PAYMENT_IN_PROGRESS = ("payment_in_progress", 409, "付款處理中，請等待結果")
     ORDER_STATE_CONFLICT = ("order_state_conflict", 409, "訂單目前的狀態無法執行此操作")
+    CANCELLATION_NOT_ALLOWED = (
+        "cancellation_not_allowed",
+        409,
+        "售票已結束，無法自行取消已付款的訂單",
+    )
     IDEMPOTENCY_IN_PROGRESS = ("idempotency_in_progress", 409, "相同的請求仍在處理中，請稍後再試")
     IDEMPOTENCY_KEY_REUSED = (
         "idempotency_key_reused",

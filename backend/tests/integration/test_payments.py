@@ -11,7 +11,7 @@ from app.modules.auth.service import set_active
 from tests.support.accounts import sign_in
 from tests.support.api import error_code
 from tests.support.events import create_published
-from tests.support.orders import let_hold_expire, outcome, place_order, seat_ids
+from tests.support.orders import let_hold_expire, outcome, place_order, seat_ids, snapshot
 from tests.support.payments import (
     FakePaymentGateway,
     pay,
@@ -44,12 +44,6 @@ async def event(api, buyer):
 
 async def current(account, order) -> dict:
     return (await account.client.get(f"/orders/{order['id']}")).json()
-
-
-async def snapshot(sql) -> list:
-    """所有會因付款改變的資料。"""
-    tables = ("orders", "payments", "seats", "seat_events", "purchase_quotas")
-    return [await sql.fetch(f"SELECT * FROM {table} ORDER BY 1, 2") for table in tables]
 
 
 # 開始付款

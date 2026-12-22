@@ -8,7 +8,7 @@ from app.core.database import Database
 from app.core.errors import AppError, ErrorCode
 from app.modules.auth.roles import Role
 from app.modules.auth.service import User
-from app.modules.events.models import CreateEventRequest, Event
+from app.modules.events.models import CreateEventRequest, Event, SaleStatus
 
 # clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次
 _CLOCK = "(SELECT clock_timestamp() AS server_time) AS clock"
@@ -37,12 +37,11 @@ _SELECT_EVENT = text(f"""
     WHERE events.id = :id
 """)
 
-_SELECT_SALE_STATUS = text(f"""
+_SELECT_SALE_STATUS = f"""
     SELECT events.status, events.created_by, {_SALE_STATUS} AS sale_status
     FROM events CROSS JOIN {_CLOCK}
     WHERE events.id = :id
-    FOR KEY SHARE OF events
-""")
+"""
 
 
 async def create_event(db: Database, user: User, request: CreateEventRequest) -> Event:
@@ -131,7 +130,9 @@ async def ensure_on_sale(connection: AsyncConnection, user: User, event_id: int)
     KEY SHARE 不與 `lock_event` 衝突，因此修改活動與提前結束售票不會和下單互相等待。
     同時發生時，以這裡檢查的時間點為準（B30）。
     """
-    result = await connection.execute(_SELECT_SALE_STATUS, {"id": event_id})
+    result = await connection.execute(
+        text(f"{_SELECT_SALE_STATUS} FOR KEY SHARE OF events"), {"id": event_id}
+    )
     event = result.one_or_none()
     if event is None or (
         event.status == "draft" and not _is_manager(user, created_by=event.created_by)
@@ -139,6 +140,12 @@ async def ensure_on_sale(connection: AsyncConnection, user: User, event_id: int)
         raise AppError(ErrorCode.NOT_FOUND)
     if event.sale_status != "on_sale":
         raise AppError(ErrorCode.SALE_NOT_OPEN, details={"reason": event.sale_status})
+
+
+async def get_sale_status(connection: AsyncConnection, event_id: int) -> SaleStatus:
+    """目前的售票狀態，以資料庫時間判斷。活動必須存在。"""
+    result = await connection.execute(text(_SELECT_SALE_STATUS), {"id": event_id})
+    return result.one().sale_status
 
 
 def ensure_can_manage(user: User, event: Event) -> None:

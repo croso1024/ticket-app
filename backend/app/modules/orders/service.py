@@ -1,17 +1,19 @@
-"""建立訂單。步驟與保護機制的說明見 DESIGN.md「下訂單的保護」。"""
+"""建立與取消訂單。下單的步驟與保護機制見 DESIGN.md「下訂單的保護」。"""
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.checkpoints import Checkpoint, checkpoint
 from app.core.context import current_request_id
-from app.core.errors import AppError
+from app.core.errors import AppError, ErrorCode
+from app.modules.auth.roles import Role
 from app.modules.auth.service import User
-from app.modules.events.service import ensure_on_sale
+from app.modules.events.service import ensure_on_sale, get_sale_status
 from app.modules.orders import idempotency, quotas, seats, state
 from app.modules.orders.idempotency import IdempotencyKey
 from app.modules.orders.models import CreateOrderRequest, Order, service_fee
-from app.modules.orders.queries import load_order
+from app.modules.orders.queries import can_see, load_order
+from app.modules.payments.refunds import request_refund
 from app.runtime import Runtime
 
 
@@ -125,3 +127,51 @@ async def _insert_order(
     order = await load_order(connection, order_id)
     assert order is not None
     return order
+
+
+async def cancel_order(runtime: Runtime, user: User, order_id: int) -> Order:
+    """取消訂單並釋放座位與額度，已付款時全額退款（B8）。已取消時不做任何事，因此可安全地重送。"""
+    refunding_payment_id: int | None = None
+    async with runtime.db.transaction() as connection:
+        order = await state.lock_order(connection, order_id)
+        if order is None or not can_see(user, order.user_id):
+            raise AppError(ErrorCode.NOT_FOUND)
+        await checkpoint(Checkpoint.ORDER_CANCEL_LOCKED)
+        is_cancelled = order.status == "cancelled"
+        if not is_cancelled:
+            await _ensure_cancellable(connection, user, order)
+            if order.status == "paid":
+                refunding_payment_id = await connection.scalar(
+                    text("""
+                        SELECT id FROM payments
+                        WHERE order_id = :order_id AND status = 'succeeded' FOR UPDATE
+                    """),
+                    {"order_id": order.id},
+                )
+                assert refunding_payment_id is not None
+                await request_refund(connection, refunding_payment_id)
+            await state.cancel(connection, order)
+        content = await load_order(connection, order_id)
+        assert content is not None
+    if not is_cancelled:
+        runtime.logs.info(
+            "order_cancelled",
+            order_id=order.id,
+            event_id=order.event_id,
+            refunding_payment_id=refunding_payment_id,
+        )
+    return content
+
+
+async def _ensure_cancellable(
+    connection: AsyncConnection, user: User, order: state.LockedOrder
+) -> None:
+    if order.is_overdue or order.status == "expired":
+        raise AppError(ErrorCode.ORDER_EXPIRED)
+    # Admin 同樣必須等待付款結果（A12）
+    if order.status == "payment_processing":
+        raise AppError(ErrorCode.PAYMENT_IN_PROGRESS)
+    # 售票結束後，已付款的訂單只能由 Admin 取消（E9、A11）
+    if order.status == "paid" and user.role is not Role.ADMIN:
+        if await get_sale_status(connection, order.event_id) != "on_sale":
+            raise AppError(ErrorCode.CANCELLATION_NOT_ALLOWED)

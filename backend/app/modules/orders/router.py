@@ -94,6 +94,25 @@ async def get_order(order_id: ResourceId, user: CurrentUserDep, runtime: Runtime
     return await queries.get_order(runtime.db, user, order_id)
 
 
+@router.post(
+    "/{order_id}/cancel",
+    summary="取消訂單",
+    responses=documented_errors(
+        ErrorCode.NOT_FOUND,
+        ErrorCode.PAYMENT_IN_PROGRESS,
+        ErrorCode.ORDER_EXPIRED,
+        ErrorCode.CANCELLATION_NOT_ALLOWED,
+    ),
+)
+@requires(Role.ADMIN, Role.USER)
+async def cancel_order(order_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep) -> Order:
+    """已付款時全額退款，退款由背景工作執行。已取消時回覆 200，不重複處理。
+
+    售票結束後，已付款的訂單只能由 Admin 取消。
+    """
+    return await service.cancel_order(runtime, user, order_id)
+
+
 @admin_router.get("", summary="所有人的訂單")
 @requires(Role.ADMIN)
 async def list_all_orders(

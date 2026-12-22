@@ -68,6 +68,12 @@ async def expire(connection: AsyncConnection, order: LockedOrder) -> None:
     await _finish(connection, order, "expired")
 
 
+async def cancel(connection: AsyncConnection, order: LockedOrder) -> None:
+    """取消訂單並釋放座位與額度。已付款時，退款由呼叫端在同一個 transaction 提出。"""
+    assert order.status in ("pending_payment", "paid") and not order.is_overdue
+    await _finish(connection, order, "cancelled")
+
+
 async def _finish(connection: AsyncConnection, order: LockedOrder, status: OrderStatus) -> None:
     await set_status(connection, order, status)
     await quotas.release(

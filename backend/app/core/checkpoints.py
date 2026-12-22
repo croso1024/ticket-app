@@ -32,6 +32,8 @@ class Checkpoint(StrEnum):
     ORDER_SEATS_LOCKED = "orders.create.seats_locked"
     # 下單的 transaction 已提交，尚未回應
     ORDER_CREATED = "orders.create.committed"
+    # 取消時已鎖定訂單，尚未檢查狀態
+    ORDER_CANCEL_LOCKED = "orders.cancel.locked"
     # 付款已提交，尚未呼叫金流服務
     PAYMENT_CREATED = "payments.create.committed"
     # 處理付款結果時已鎖定訂單與付款，尚未變更

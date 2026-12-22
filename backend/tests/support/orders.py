@@ -51,6 +51,16 @@ async def place_order(account: Account, event: dict[str, Any], **options: Any) -
     return response.json()
 
 
+async def cancel_order(account: Account, order: dict[str, Any]) -> httpx.Response:
+    return await account.client.post(f"/orders/{order['id']}/cancel")
+
+
+async def snapshot(sql: asyncpg.Connection) -> list[list[asyncpg.Record]]:
+    """所有會因付款、取消與逾時改變的資料。"""
+    tables = ("orders", "payments", "seats", "seat_events", "purchase_quotas")
+    return [await sql.fetch(f"SELECT * FROM {table} ORDER BY 1, 2") for table in tables]
+
+
 async def let_hold_expire(sql: asyncpg.Connection, order: dict[str, Any]) -> None:
     """將鎖位期限改到過去，不等待真實時間。"""
     await sql.execute(

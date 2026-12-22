@@ -50,7 +50,7 @@ def load_settings(environ: Mapping[str, str]) -> Settings:
         digits = raw.strip()
         valid = digits.isascii() and digits.isdigit() and len(digits) <= 9
         if not valid or (maximum is not None and int(digits) > maximum):
-            expected = "不小於 0 的整數" if maximum is None else f"0～{maximum} 的整數"
+            expected = "不小於 0 的整數" if maximum is None else f" 0～{maximum} 的整數"
             problems.append(f"{name} 必須是{expected}，目前為 {raw!r}")
             return default
         return int(digits)

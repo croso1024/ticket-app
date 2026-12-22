@@ -6,7 +6,7 @@
 
 ## 技術棧
 
-後端使用 FastAPI，以 Docker Compose 部署。其餘待選型後補上。
+後端使用 FastAPI，以 Docker Compose 部署。其餘選型與取捨見 [DESIGN.md](DESIGN.md) 第二節。
 
 ## 本地運行
 

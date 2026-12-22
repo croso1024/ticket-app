@@ -10,11 +10,18 @@ import { server } from '@/test/server'
 import { fromNow, placeOrder, startTicketing } from '@/test/ticketing'
 
 const lockButton = (count: number) => screen.findByRole('button', { name: `鎖定 ${count} 個座位` })
+
+/** 開啟活動頁並切換到系統配位。 */
+async function openAuto(path = '/events/1') {
+  const app = renderApp(path)
+  await app.user.click(await screen.findByRole('button', { name: '系統配位' }))
+  return app
+}
 const panel = () => screen.findByRole('region', { name: '購票' })
 
 test('選擇區域與張數，下單後前往訂單頁', async () => {
   const { mock } = startTicketing()
-  const { user, currentPath } = renderApp('/events/1')
+  const { user, currentPath } = await openAuto()
   await user.click(await screen.findByRole('button', { name: /B 區/ }))
   await user.click(screen.getByRole('button', { name: '3' }))
   // 3 × 3010 = 9030，服務費 451.5 進位為 452
@@ -30,7 +37,7 @@ test('選擇區域與張數，下單後前往訂單頁', async () => {
 test('依自己的訂單計算剩餘額度，張數自動調低', async () => {
   const { mock } = startTicketing()
   placeOrder(mock, 3)
-  renderApp('/events/1')
+  await openAuto()
   expect(await lockButton(1)).toBeEnabled()
   expect(screen.getByText('已用 3，本次 1')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '2' })).toBeDisabled()
@@ -39,14 +46,14 @@ test('依自己的訂單計算剩餘額度，張數自動調低', async () => {
 test('額度用完時不可下單', async () => {
   const { mock } = startTicketing()
   placeOrder(mock, 4)
-  renderApp('/events/1')
+  await openAuto()
   expect(await screen.findByRole('button', { name: '已達購票上限' })).toBeDisabled()
 })
 
 test('無法取得自己的訂單時仍可下單，由後端判斷額度', async () => {
   startTicketing()
   server.use(http.get(api('/orders'), () => errorResponse(403, 'forbidden')))
-  renderApp('/events/1')
+  await openAuto()
   expect(await lockButton(2)).toBeEnabled()
   expect(screen.getByText('尚未取得已用張數，本次 2')).toBeInTheDocument()
 })
@@ -76,7 +83,7 @@ test('開賣時間到達時自動開放，不需重新整理', async () => {
   mock.addEvent({ id: 2, sale_starts_at: fromNow(1) }, [regularZone('A', 100, 1, 4)])
   renderApp('/events/2')
   expect(await screen.findByRole('heading', { name: '距離開賣' })).toBeInTheDocument()
-  expect(await screen.findByRole('button', { name: '鎖定 2 個座位' }, { timeout: 3000 })).toBeEnabled()
+  expect(await screen.findByRole('button', { name: '系統配位' }, { timeout: 3000 })).toBeEnabled()
 })
 
 test('電腦的時鐘不準時，以伺服器時間判斷是否開賣', async () => {
@@ -88,7 +95,7 @@ test('電腦的時鐘不準時，以伺服器時間判斷是否開賣', async ()
       HttpResponse.json({ ...event, sale_starts_at: fromNow(1800), server_time: fromNow(3600) }),
     ),
   )
-  renderApp('/events/1')
+  await openAuto()
   expect(await lockButton(2)).toBeEnabled()
 })
 
@@ -116,7 +123,7 @@ test.each<[string, number, string, Record<string, unknown>, string]>([
 ])('下單失敗：%s', async (_, status, code, details, text) => {
   startTicketing()
   server.use(http.post(api('/orders'), () => errorResponse(status, code, details)))
-  const { user, currentPath } = renderApp('/events/1')
+  const { user, currentPath } = await openAuto()
   await user.click(await lockButton(2))
   expect(within(await panel()).getByRole('alert')).toHaveTextContent(text)
   expect(currentPath()).toBe('/events/1')
@@ -141,7 +148,7 @@ test('沒有收到回應時，以相同的 key 自動重送並得到同一筆訂
   server.events.on('request:start', ({ request }) => {
     if (request.method === 'POST') keys.push(request.headers.get('Idempotency-Key'))
   })
-  const { user, currentPath } = renderApp('/events/1')
+  const { user, currentPath } = await openAuto()
   await user.click(await lockButton(2))
   expect(await screen.findByText('正在確認下單結果')).toBeInTheDocument()
   await waitFor(() => expect(currentPath()).toMatch(/^\/orders\//), { timeout: 3000 })

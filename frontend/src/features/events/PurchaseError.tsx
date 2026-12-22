@@ -4,20 +4,28 @@ import { hasCode } from '@/api/errors'
 import type { SeatSelection } from '@/api/orders'
 import type { EventContent } from '@/api/types'
 import { PreviousOrderFound } from '@/features/orders/orderPlacer'
+import type { SeatName } from '@/features/seats/useSeats'
 import type { Notice } from '@/shared/errors/messages'
 import { ErrorNotice, NoticeBox } from '@/shared/errors/NoticeBox'
-import { formatDateTime, MAX_SEATS } from '@/shared/format'
+import { formatDateTime, formatSeat, MAX_SEATS } from '@/shared/format'
 
 interface PurchaseErrorProps {
   error: Error
   event: EventContent
   /** 失敗的那一次送出的內容。 */
   selection: SeatSelection
-  /** 座位的名稱，不知道時回傳 `undefined`。 */
-  seatName?: (seatId: number) => string | undefined
+  seatNames: ReadonlyMap<number, SeatName>
 }
 
-export function PurchaseError({ error, event, selection, seatName }: PurchaseErrorProps) {
+/** 座位的名稱。配置中沒有的座位略過。 */
+export function namesOf(ids: readonly unknown[], names: ReadonlyMap<number, SeatName>): string[] {
+  return ids.flatMap((id) => {
+    const seat = names.get(id as number)
+    return seat ? [formatSeat(seat)] : []
+  })
+}
+
+export function PurchaseError({ error, event, selection, seatNames }: PurchaseErrorProps) {
   if (error instanceof PreviousOrderFound) {
     return (
       <NoticeBox
@@ -32,7 +40,7 @@ export function PurchaseError({ error, event, selection, seatName }: PurchaseErr
     )
   }
   if (hasCode(error, 'seats_unavailable')) {
-    return <NoticeBox notice={seatsUnavailable(error.details, selection, seatName)} />
+    return <NoticeBox notice={seatsUnavailable(error.details, selection, seatNames)} />
   }
   if (hasCode(error, 'purchase_limit_exceeded')) {
     const { limit = MAX_SEATS, remaining } = error.details
@@ -80,7 +88,7 @@ export function PurchaseError({ error, event, selection, seatName }: PurchaseErr
 function seatsUnavailable(
   details: Readonly<Record<string, unknown>>,
   selection: SeatSelection,
-  seatName: PurchaseErrorProps['seatName'],
+  seatNames: ReadonlyMap<number, SeatName>,
 ): Notice {
   if ('quantity' in selection) {
     return {
@@ -90,7 +98,7 @@ function seatsUnavailable(
     }
   }
   const ids = Array.isArray(details.seat_ids) ? details.seat_ids : []
-  const names = ids.flatMap((id) => (typeof id === 'number' && seatName?.(id)) || [])
+  const names = namesOf(ids, seatNames)
   return {
     tone: 'error',
     title: '座位剛被其他人鎖定',

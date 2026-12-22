@@ -22,6 +22,9 @@ window.ResizeObserver ??= class {
   disconnect() {}
 }
 
+// jsdom 沒有 Canvas，因此測試不包含繪製的結果
+HTMLCanvasElement.prototype.getContext = () => null
+
 // 沒有對應 mock 的請求視為錯誤，避免測試意外連到真正的服務
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {

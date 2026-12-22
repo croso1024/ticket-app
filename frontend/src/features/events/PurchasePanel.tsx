@@ -1,39 +1,95 @@
+import { CloseOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
 
+import type { SeatSelection } from '@/api/orders'
 import type { EventContent, OrderContent, SaleStatus, Zone } from '@/api/types'
 import { canBuy, useUser } from '@/features/auth/session'
-import { useOrderPlacement } from '@/features/orders/useOrderPlacement'
+import type { OrderPlacement } from '@/features/orders/useOrderPlacement'
+import type { SeatName, ZoneCount } from '@/features/seats/useSeats'
 import { NoticeBox } from '@/shared/errors/NoticeBox'
-import { formatDateTime, formatDuration, formatMoney, MAX_SEATS, serviceFee } from '@/shared/format'
+import {
+  formatDateTime,
+  formatDuration,
+  formatMoney,
+  formatNumber,
+  formatSeat,
+  MAX_SEATS,
+  serviceFee,
+} from '@/shared/format'
 import { secondsUntil, useServerClock } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
 
-import { PurchaseError } from './PurchaseError'
+import { namesOf, PurchaseError } from './PurchaseError'
 import styles from './PurchasePanel.module.css'
+import type { SeatPicks } from './useSeatPicks'
 
-interface PurchasePanelProps {
+export type PurchaseMode = 'pick' | 'auto'
+
+export interface PurchasePanelProps {
   event: EventContent
   phase: SaleStatus
   offset: number
   zone: Zone
-  /** 占用額度的訂單，尚未取得時為 `undefined`。 */
   orders: OrderContent[] | undefined
+  mode: PurchaseMode
+  onModeChange: (mode: PurchaseMode) => void
+  /** 整個活動的座位數，尚未取得時為 `null`。 */
+  seatCount: ZoneCount | null
+  seatNames: ReadonlyMap<number, SeatName>
+  picks: SeatPicks
+  placement: OrderPlacement
+  onOrder: (selection: SeatSelection) => void
 }
 
 export function PurchasePanel(props: PurchasePanelProps) {
   const user = useUser()
   return (
     <section className={`${ui.card} ${ui.stack} ${styles.panel}`} aria-label="購票">
-      {!canBuy(user) ? (
-        <Message title="僅供瀏覽" body="你的帳號可以查看座位與報表，不能購票。" />
-      ) : props.phase === 'on_sale' ? (
-        <OrderForm {...props} />
+      {canBuy(user) ? (
+        <BuyerPanel {...props} />
       ) : (
-        <ClosedMessage {...props} />
+        <Message title="僅供瀏覽" body="你的帳號可以查看座位與報表，不能購票。" />
       )}
     </section>
+  )
+}
+
+function BuyerPanel(props: PurchasePanelProps) {
+  const { event, phase, seatCount, seatNames, placement } = props
+  // 下單進行中時保留表單：最後一個座位可能正是由這次下單取得。結果不明時也要能再次確認
+  const isOpen = phase === 'on_sale' && !isSoldOut(seatCount)
+  if (isOpen || placement.isUnresolved) return <OrderForm {...props} />
+  return (
+    <>
+      {phase === 'on_sale' ? <SoldOutMessage held={seatCount?.held ?? 0} /> : <ClosedMessage {...props} />}
+      {placement.error && placement.variables && (
+        <PurchaseError
+          error={placement.error}
+          event={event}
+          selection={placement.variables}
+          seatNames={seatNames}
+        />
+      )}
+    </>
+  )
+}
+
+/** 座位狀態由前端判斷，API 沒有「已售完」的狀態。鎖定中的座位仍可能釋出。 */
+export function isSoldOut(count: ZoneCount | null): boolean {
+  return count !== null && count.total > 0 && count.available === 0
+}
+
+function SoldOutMessage({ held }: { held: number }) {
+  return (
+    <Message
+      title="目前沒有可購買的座位"
+      body={
+        held > 0
+          ? `仍有 ${formatNumber(held)} 個座位鎖定中。未付款的座位會自動回到座位圖，可留在此頁等候。`
+          : '所有座位都已售出。若有人取消訂單，座位會自動回到座位圖。'
+      }
+    />
   )
 }
 
@@ -75,16 +131,147 @@ function SaleCountdown({ startsAt, offset }: { startsAt: string; offset: number 
   )
 }
 
-function OrderForm({ event, zone, orders }: PurchasePanelProps) {
-  const navigate = useNavigate()
-  const placement = useOrderPlacement(event.id)
+function OrderForm(props: PurchasePanelProps) {
+  const { event, zone, orders, mode, onModeChange, seatNames, picks, placement, onOrder } = props
   const [quantity, setQuantity] = useState(2)
 
   // 是否超過上限由後端判斷，尚未取得訂單時不阻擋購票（B29）
-  const used = orders?.flatMap((order) => order.items).length ?? 0
-  const room = Math.max(0, MAX_SEATS - used)
-  const count = Math.min(quantity, room)
+  const { used, room } = quotaOf(orders)
+  const prices = new Map(event.zones.map((item) => [item.zone_code, item.price]))
+  const autoCount = Math.min(quantity, room)
+  const count = mode === 'pick' ? picks.picked.length : autoCount
+  const subtotal =
+    mode === 'pick'
+      ? picks.picked.reduce((sum, id) => sum + (prices.get(seatNames.get(id)?.zone_code ?? '') ?? 0), 0)
+      : autoCount * zone.price
 
+  const submit = () =>
+    onOrder(
+      mode === 'pick'
+        ? { seat_ids: [...picks.picked] }
+        : { zone_code: zone.zone_code, quantity: autoCount },
+    )
+  // 下單失敗的說明已包含被鎖定的座位時，不重複顯示
+  const lostNames = placement.error ? [] : namesOf(picks.lost, seatNames)
+
+  return (
+    <>
+      <div className={styles.modes} role="group" aria-label="選位方式">
+        {(['pick', 'auto'] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={mode === value}
+            disabled={placement.isPending}
+            onClick={() => onModeChange(value)}
+          >
+            {value === 'pick' ? '自己選位' : '系統配位'}
+          </button>
+        ))}
+      </div>
+      {mode === 'pick' ? (
+        <PickedSeats {...props} prices={prices} />
+      ) : (
+        <AutoForm
+          zone={zone}
+          count={autoCount}
+          room={room}
+          isDisabled={placement.isPending}
+          onChange={setQuantity}
+        />
+      )}
+      <Summary subtotal={subtotal} />
+      {placement.isConfirming && (
+        <NoticeBox
+          notice={{
+            tone: 'info',
+            title: '正在確認下單結果',
+            body: '系統會自動再次確認，請不要離開此頁。',
+          }}
+        />
+      )}
+      {lostNames.length > 0 && (
+        <NoticeBox
+          notice={{
+            tone: 'error',
+            title: '座位剛被其他人鎖定',
+            body: `${lostNames.join('、')}已取消選取，請重新選擇。`,
+          }}
+        />
+      )}
+      {placement.error && placement.variables && (
+        <PurchaseError
+          error={placement.error}
+          event={event}
+          selection={placement.variables}
+          seatNames={seatNames}
+        />
+      )}
+      <Button
+        type="primary"
+        size="large"
+        block
+        disabled={count === 0}
+        loading={placement.isPending}
+        onClick={submit}
+      >
+        {room === 0 ? '已達購票上限' : count === 0 ? '請先選擇座位' : `鎖定 ${count} 個座位`}
+      </Button>
+      <p className={`${ui.secondary} ${ui.small}`}>
+        {mode === 'pick' && '點選座位只是暫時標記。'}
+        按下鎖定後，座位才會為你保留一段時間，請在期限內付款。
+      </p>
+      <Quota used={used} current={count} isKnown={orders !== undefined} />
+    </>
+  )
+}
+
+export function quotaOf(orders: OrderContent[] | undefined) {
+  const used = orders?.flatMap((order) => order.items).length ?? 0
+  return { used, room: Math.max(0, MAX_SEATS - used) }
+}
+
+function PickedSeats({
+  seatNames,
+  picks,
+  placement,
+  prices,
+}: PurchasePanelProps & { prices: ReadonlyMap<string, number> }) {
+  if (picks.picked.length === 0) {
+    return <p className={ui.secondary}>在座位圖上點選藍色座位。</p>
+  }
+  return (
+    <ul className={styles.picked}>
+      {picks.picked.map((id) => {
+        const seat = seatNames.get(id)
+        if (!seat) return null
+        return (
+          <li key={id}>
+            <span>{formatSeat(seat)}</span>
+            <span className={ui.number}>{formatMoney(prices.get(seat.zone_code) ?? 0)}</span>
+            <Button
+              type="text"
+              icon={<CloseOutlined />}
+              aria-label={`移除 ${formatSeat(seat)}`}
+              disabled={placement.isPending}
+              onClick={() => picks.toggle(id)}
+            />
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+interface AutoFormProps {
+  zone: Zone
+  count: number
+  room: number
+  isDisabled: boolean
+  onChange: (quantity: number) => void
+}
+
+function AutoForm({ zone, count, room, isDisabled, onChange }: AutoFormProps) {
   return (
     <>
       <div className={ui.between}>
@@ -101,8 +288,8 @@ function OrderForm({ event, zone, orders }: PurchasePanelProps) {
               key={value}
               type="button"
               aria-pressed={value === count}
-              disabled={value > room || placement.isPending}
-              onClick={() => setQuantity(value)}
+              disabled={value > room || isDisabled}
+              onClick={() => onChange(value)}
             >
               {value}
             </button>
@@ -112,36 +299,6 @@ function OrderForm({ event, zone, orders }: PurchasePanelProps) {
       <p className={`${ui.secondary} ${ui.small}`}>
         系統會在此區域挑選座位，不保證連號。張數不足時不會鎖定任何座位。
       </p>
-      <Summary subtotal={count * zone.price} />
-      {placement.isConfirming && (
-        <NoticeBox
-          notice={{
-            tone: 'info',
-            title: '正在確認下單結果',
-            body: '系統會自動再次確認，請不要離開此頁。',
-          }}
-        />
-      )}
-      {placement.error && placement.variables && (
-        <PurchaseError error={placement.error} event={event} selection={placement.variables} />
-      )}
-      <Button
-        type="primary"
-        size="large"
-        block
-        disabled={count === 0}
-        loading={placement.isPending}
-        onClick={() =>
-          placement.mutate(
-            { zone_code: zone.zone_code, quantity: count },
-            { onSuccess: (order) => void navigate(`/orders/${order.id}`) },
-          )
-        }
-      >
-        {room === 0 ? '已達購票上限' : `鎖定 ${count} 個座位`}
-      </Button>
-      <p className={`${ui.secondary} ${ui.small}`}>按下鎖定後，座位會為你保留一段時間，請在期限內付款。</p>
-      <Quota used={used} current={count} isKnown={orders !== undefined} />
     </>
   )
 }

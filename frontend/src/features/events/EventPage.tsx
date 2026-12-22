@@ -1,11 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { App } from 'antd'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 
-import { ApiError } from '@/api/errors'
+import { ApiError, hasCode } from '@/api/errors'
+import type { SeatSelection } from '@/api/orders'
 import type { Event, SaleStatus } from '@/api/types'
 import { canBuy, useUser } from '@/features/auth/session'
 import { activeOrdersQuery } from '@/features/orders/queries'
-import { formatDateTime, formatMoney } from '@/shared/format'
+import { useOrderPlacement } from '@/features/orders/useOrderPlacement'
+import { ownSeats } from '@/features/seats/seatLook'
+import type { SyncStatus } from '@/features/seats/sync/seatSync'
+import { countSeats, useSeats, type ZoneCount } from '@/features/seats/useSeats'
+import { formatDateTime, MAX_SEATS } from '@/shared/format'
 import { PageError, PageLoading } from '@/shared/PageState'
 import { clockOffset } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
@@ -13,9 +20,12 @@ import { useIdParam } from '@/shared/useIdParam'
 
 import styles from './EventPage.module.css'
 import { PendingOrders } from './PendingOrders'
-import { PurchasePanel } from './PurchasePanel'
+import { isSoldOut, PurchasePanel, quotaOf, type PurchaseMode } from './PurchasePanel'
 import { eventQuery } from './queries'
 import { useSalePhase } from './salePhase'
+import { SeatSection } from './SeatSection'
+import { useSeatPicks } from './useSeatPicks'
+import { ZoneCards } from './ZoneCards'
 
 export function EventPage() {
   const id = useIdParam('eventId')
@@ -33,11 +43,50 @@ function EventLoader({ id }: { id: number }) {
 
 function EventDetail({ event, offset }: { event: Event; offset: number }) {
   const user = useUser()
+  const navigate = useNavigate()
+  const { message } = App.useApp()
+  const isBuyer = canBuy(user)
   const phase = useSalePhase(event, offset)
+  const seats = useSeats(event)
   // Viewer 查詢訂單會得到 forbidden
-  const orders = useQuery({ ...activeOrdersQuery(event.id), enabled: canBuy(user) }).data?.items
+  const orders = useQuery({ ...activeOrdersQuery(event.id), enabled: isBuyer }).data?.items
+  const placement = useOrderPlacement(event.id)
+
   const [zoneCode, setZoneCode] = useState<string | null>(null)
+  const [preferredMode, setMode] = useState<PurchaseMode>('pick')
   const zone = event.zones.find((item) => item.zone_code === zoneCode) ?? event.zones[0]
+  // 沒有座位圖時仍可由系統配位
+  const mode = seats.layoutError ? 'auto' : preferredMode
+
+  const own = useMemo(() => ownSeats(orders ?? []), [orders])
+  const { room } = quotaOf(orders)
+  const picks = useSeatPicks({
+    states: seats.states,
+    own,
+    room,
+    isOrdering: placement.isPending,
+    isUnresolved: placement.isUnresolved,
+  })
+  const counts = useMemo(() => countSeats(seats.layout, seats.states), [seats.layout, seats.states])
+  const total = useMemo(() => counts && sumCounts([...counts.values()]), [counts])
+
+  const order = (selection: SeatSelection) =>
+    placement.mutate(selection, {
+      onSuccess: ({ id }) => void navigate(`/orders/${id}`),
+      onError: (error) => {
+        if (hasCode(error, 'seats_unavailable') && Array.isArray(error.details.seat_ids)) {
+          picks.markLost(error.details.seat_ids as number[])
+        }
+      },
+    })
+  const select = (seatId: number) => {
+    if (!picks.toggle(seatId)) {
+      void message.info(`每人最多 ${MAX_SEATS} 張，無法再選取座位`)
+    } else if (placement.error && !placement.isUnresolved) {
+      placement.reset()
+    }
+  }
+  const canSelect = isBuyer && phase === 'on_sale' && mode === 'pick' && !placement.isPending
 
   return (
     <main className={ui.page}>
@@ -48,26 +97,25 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
             {event.category}，{event.venue}
           </span>
         </div>
-        <SaleState event={event} phase={phase} />
+        <div className={styles.state}>
+          <SaleState event={event} phase={phase} seatCount={total} />
+          {!seats.layoutError && <ConnectionState status={seats.status} />}
+        </div>
       </div>
-      <div className={styles.zones}>
-        {event.zones.map((item) => (
-          <button
-            key={item.zone_code}
-            type="button"
-            className={styles.zone}
-            aria-pressed={item === zone}
-            onClick={() => setZoneCode(item.zone_code)}
-          >
-            <span className={ui.between}>
-              <strong>{item.zone_code} 區</strong>
-              <span className={ui.number}>{formatMoney(item.price)}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+      <ZoneCards zones={event.zones} selected={zone} counts={counts} onSelect={setZoneCode} />
       <div className={styles.columns}>
         <div className={styles.content}>
+          {zone && (
+            <SeatSection
+              zone={zone}
+              seats={seats}
+              own={own}
+              picked={picks.picked}
+              lost={picks.lost}
+              isBuyer={isBuyer}
+              onSelect={canSelect ? select : undefined}
+            />
+          )}
           {event.description && (
             <section className={`${ui.card} ${styles.description}`}>{event.description}</section>
           )}
@@ -75,12 +123,30 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
         <aside className={styles.aside}>
           <PendingOrders orders={orders ?? []} offset={offset} />
           {zone && (
-            <PurchasePanel event={event} phase={phase} offset={offset} zone={zone} orders={orders} />
+            <PurchasePanel
+              event={event}
+              phase={phase}
+              offset={offset}
+              zone={zone}
+              orders={orders}
+              mode={mode}
+              onModeChange={setMode}
+              seatCount={total}
+              seatNames={seats.names}
+              picks={picks}
+              placement={placement}
+              onOrder={order}
+            />
           )}
         </aside>
       </div>
     </main>
   )
+}
+
+function sumCounts(counts: ZoneCount[]): ZoneCount {
+  const sum = (key: keyof ZoneCount) => counts.reduce((total, count) => total + count[key], 0)
+  return { available: sum('available'), held: sum('held'), sold: sum('sold'), total: sum('total') }
 }
 
 const PHASE_NAMES: Record<SaleStatus, string> = {
@@ -90,17 +156,45 @@ const PHASE_NAMES: Record<SaleStatus, string> = {
   ended: '售票結束',
 }
 
-function SaleState({ event, phase }: { event: Event; phase: SaleStatus }) {
+interface SaleStateProps {
+  event: Event
+  phase: SaleStatus
+  seatCount: ZoneCount | null
+}
+
+function SaleState({ event, phase, seatCount }: SaleStateProps) {
+  const isAvailable = phase === 'on_sale' && !isSoldOut(seatCount)
+  const name =
+    phase === 'on_sale' && !isAvailable
+      ? seatCount?.held
+        ? '暫無座位'
+        : '已售完'
+      : PHASE_NAMES[phase]
   const time =
     phase === 'not_started' || phase === 'not_published'
       ? `${formatDateTime(event.sale_starts_at)} 開賣`
       : `${formatDateTime(event.sale_ends_at)} ${phase === 'ended' ? '結束' : '結束售票'}`
   return (
-    <div className={styles.state}>
-      <span className={`${styles.badge} ${phase === 'on_sale' ? styles.onSale : ''}`}>
-        {PHASE_NAMES[phase]}
-      </span>
+    <>
+      <span className={`${styles.badge} ${isAvailable ? styles.onSale : ''}`}>{name}</span>
       <span className={`${ui.secondary} ${ui.number}`}>{time}</span>
-    </div>
+    </>
+  )
+}
+
+const CONNECTION_NAMES: Record<SyncStatus, string> = {
+  connecting: '連線中',
+  live: '即時更新中',
+  delayed: '座位狀態可能延遲',
+  resyncing: '重新同步中',
+  reconnecting: '重新連線中',
+  not_found: '無法取得座位狀態',
+}
+
+function ConnectionState({ status }: { status: SyncStatus }) {
+  return (
+    <span className={`${styles.connection} ${status === 'live' ? styles.live : ''}`}>
+      {CONNECTION_NAMES[status]}
+    </span>
   )
 }

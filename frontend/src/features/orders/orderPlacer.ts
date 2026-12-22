@@ -101,7 +101,8 @@ export class OrderPlacer {
   }
 }
 
-function isUncertain(error: unknown): boolean {
+/** 無法得知訂單是否已經建立。 */
+export function isUncertain(error: unknown): boolean {
   return hasCode(error, 'idempotency_in_progress') || isSystemError(error)
 }
 

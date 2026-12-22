@@ -18,6 +18,50 @@
   line-height: 1.2;
 }
 
+.modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: #ebeef2;
+}
+
+.modes button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modes button[aria-pressed='true'] {
+  background: #fff;
+}
+
+.picked {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picked li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  border-bottom: 1px solid #e6e9ee;
+}
+
+.picked li > :first-child {
+  flex-grow: 1;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 .quantities {
   display: flex;
   gap: 6px;

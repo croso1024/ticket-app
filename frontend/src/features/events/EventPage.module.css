@@ -84,3 +84,76 @@
   gap: 12px;
   min-width: 0;
 }
+
+.track {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #dce8fc;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.map {
+  overflow: hidden;
+}
+
+.banner {
+  padding: 12px 18px;
+  background: #ffe9c7;
+  color: #5c3700;
+  font-weight: 500;
+}
+
+.mapHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 14px 18px;
+}
+
+.mapHeader h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.mapBody {
+  padding: 0 18px 18px;
+}
+
+.mapLoading {
+  display: grid;
+  place-items: center;
+  min-height: 320px;
+}
+
+.connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #8a4b00;
+  font-weight: 500;
+}
+
+.connection::before {
+  width: 7px;
+  height: 7px;
+  border: 1.6px solid currentcolor;
+  border-radius: 50%;
+  content: '';
+}
+
+.live {
+  color: #1d5fd1;
+}
+
+.live::before {
+  background: currentcolor;
+}

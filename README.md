@@ -66,6 +66,16 @@ docker compose -f compose.test.yaml run --build --rm tests
 - 只執行部分測試時，在指令後加上 `python scripts/run_tests.py tests/unit`，路徑以 `backend` 為起點。
 - 測試結束後服務仍會保留，方便下次執行。清除方式為 `docker compose -f compose.test.yaml down`。
 
+## 壓測
+
+步驟、參數與解讀方式見 [loadtest/README.md](loadtest/README.md)，結果記錄於 [LOADTEST.md](LOADTEST.md)。
+
+隨時可檢查座位、訂單、額度、付款與座位事件是否一致，不通過時結束代碼為 1：
+
+```bash
+docker compose exec api python -m app.tools.consistency
+```
+
 ## API 文件
 
 啟動後開啟 <http://localhost:8080/api/v1/docs>（Swagger UI）。先執行 `POST /auth/login`，之後的請求會自動帶上登入憑證。

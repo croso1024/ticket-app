@@ -1,0 +1,82 @@
+# 壓測專用的環境，與開發、測試用的服務、資料庫、volume 完全分開。用法見 loadtest/README.md。
+#
+# 與正式的設定只有兩處不同：鎖位時間為 10 秒（DESIGN.md T2），以及不占用主機的 port。
+# 資料庫保留預設的寫入保證，不可比照 compose.test.yaml 關閉 fsync，否則結果沒有意義。
+name: ticket-app-loadtest
+
+services:
+  postgres:
+    extends:
+      file: compose.yaml
+      service: postgres
+
+  init:
+    extends:
+      file: compose.yaml
+      service: init
+
+  api:
+    extends:
+      file: compose.yaml
+      service: api
+    environment: &order-hold
+      ORDER_HOLD_SECONDS: 10
+
+  worker-short:
+    extends:
+      file: compose.yaml
+      service: worker-short
+    environment: *order-hold
+
+  worker-batch:
+    extends:
+      file: compose.yaml
+      service: worker-batch
+    environment: *order-hold
+
+  payment-service:
+    extends:
+      file: compose.yaml
+      service: payment-service
+
+  gateway:
+    extends:
+      file: compose.yaml
+      service: gateway
+    ports: !reset []
+
+  # 以下以 `run --rm` 執行，不隨 `up` 啟動
+  prepare:
+    extends:
+      file: compose.yaml
+      service: worker-batch
+    command: ["python", "-m", "app.tools.loadtest", "--output", "/results/scenario-a-input.json"]
+    environment: *order-hold
+    # 主機的資料夾可能不允許容器預設的使用者寫入
+    user: root
+    volumes:
+      - ./loadtest/results:/results
+    restart: "no"
+    profiles: [tools]
+
+  k6:
+    image: grafana/k6:2.4.0
+    command: ["run", "/scripts/scenario-a.js"]
+    environment:
+      K6_NO_USAGE_REPORT: "true"
+      BASE_URL: http://gateway/api/v1
+    user: root
+    volumes:
+      - ./loadtest:/scripts:ro
+      - ./loadtest/results:/results
+    depends_on:
+      gateway:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      worker-short:
+        condition: service_started
+    profiles: [tools]
+
+volumes:
+  postgres-data:

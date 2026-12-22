@@ -80,7 +80,10 @@ async def generate_seats(
     return inserted.rowcount
 
 
-async def create_scenario_a(db: Database) -> dict[str, int]:
+async def create_scenario_a(db: Database, *, single_zone: bool = False) -> dict[str, int]:
+    """建立並發布 10,000 個座位的活動。`single_zone` 時全部位於同一區，所有人競爭相同的座位。"""
+    zones = dict(list(SCENARIO_A_ZONES.items())[:1]) if single_zone else SCENARIO_A_ZONES
+    rows = SCENARIO_A_ROWS * len(SCENARIO_A_ZONES) // len(zones)
     async with db.transaction() as connection:
         result = await connection.execute(
             text("SELECT id, email, now() AS now FROM users WHERE email = :email"),
@@ -102,20 +105,18 @@ async def create_scenario_a(db: Database) -> dict[str, int]:
                 "venue": "測試場館",
                 "sale_starts_at": (owner.now - timedelta(minutes=1)).isoformat(),
                 "sale_ends_at": (owner.now + timedelta(days=7)).isoformat(),
-                "zones": [
-                    {"zone_code": code, "price": price} for code, price in SCENARIO_A_ZONES.items()
-                ],
+                "zones": [{"zone_code": code, "price": price} for code, price in zones.items()],
             }
         ),
     )
     seats = 0
     async with db.transaction() as connection:
-        for zone_code in SCENARIO_A_ZONES:
+        for zone_code in zones:
             seats += await generate_seats(
                 connection,
                 event_id=event.id,
                 zone_code=zone_code,
-                rows=SCENARIO_A_ROWS,
+                rows=rows,
                 seats_per_row=SCENARIO_A_SEATS_PER_ROW,
             )
     await publish_event(db, user, event.id, event.version)

@@ -25,8 +25,12 @@ services:
     extends:
       file: compose.yaml
       service: api
+    # 以下與下方的金流設定固定為預設值，測試結果不受 .env 影響
+    deploy:
+      replicas: 2
     environment:
       ALLOWED_ORIGINS: http://localhost:8080
+      SESSION_COOKIE_SECURE: "false"
 
   worker-short:
     extends:
@@ -43,8 +47,8 @@ services:
       file: compose.yaml
       service: payment-service
     environment:
-      # 固定為預設值，測試結果不受 .env 影響
       PAYMENT_FAILURE_RATE: 10
+      PAYMENT_REFUND_FAILURE_RATE: 0
 
   gateway:
     extends:
@@ -64,7 +68,9 @@ services:
       STACK_GATEWAY_URL: http://gateway
       STACK_PAYMENT_SERVICE_URL: http://payment-service:8000
       STACK_DATABASE_URL: postgresql://${POSTGRES_USER:-ticket_app}:${POSTGRES_PASSWORD:-ticket_app_dev}@postgres:5432/${POSTGRES_DB:-ticket_app}
+      TEST_ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-admin-password}
       TEST_USER_PASSWORD: ${TEST_USER_PASSWORD:-user-password}
+      TEST_VIEWER_PASSWORD: ${TEST_VIEWER_PASSWORD:-viewer-password}
     depends_on:
       postgres:
         condition: service_healthy

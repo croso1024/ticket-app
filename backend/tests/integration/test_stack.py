@@ -112,8 +112,19 @@ async def test_requests_are_distributed_to_both_replicas(gateway, stack_sql):
     assert replicas == 2
 
 
+@pytest.mark.parametrize("role", ["admin", "user", "viewer"])
+async def test_test_accounts_can_log_in(gateway, role):
+    """帳號由初始化程序建立。"""
+    credentials = {
+        "email": f"{role}@example.com",
+        "password": os.environ[f"TEST_{role.upper()}_PASSWORD"],
+    }
+    response = await gateway.post("/api/v1/auth/login", json=credentials)
+    assert (response.status_code, response.json()["role"]) == (200, role)
+
+
 async def test_logout_applies_to_every_replica(gateway):
-    """三種角色的測試帳號由初始化程序建立。登出後，不論請求分到哪個副本都立即失效。"""
+    """登出後，不論請求分到哪個副本都立即失效。"""
     credentials = {"email": "user@example.com", "password": os.environ["TEST_USER_PASSWORD"]}
     response = await gateway.post("/api/v1/auth/login", json=credentials)
     assert (response.status_code, response.json()["role"]) == (200, "user")
@@ -134,14 +145,27 @@ async def test_logout_applies_to_every_replica(gateway):
 async def test_gateway_errors_use_the_common_format(gateway):
     too_large = await gateway.post("/api/v1/missing", content=b"x" * (2 * 1024 * 1024))
     assert (too_large.status_code, error_code(too_large)) == (413, "file_too_large")
-    unknown = await gateway.get("/no-such-page")
-    assert (unknown.status_code, error_code(unknown)) == (404, "not_found")
+    # /api/v1 少了結尾的斜線時，不可由 Nginx 轉址
+    for path in ("/no-such-page", "/api/v1", "/api/v1/no-such-endpoint"):
+        unknown = await gateway.get(path)
+        assert (unknown.status_code, error_code(unknown)) == (404, "not_found")
+        # 不可由 API 與 Gateway 重複加上
+        assert unknown.headers.get_list("Cache-Control") == ["no-store"]
 
 
-async def test_malformed_request_uses_the_common_format():
+@pytest.mark.parametrize(
+    "request_head",
+    [
+        b"GET /%zz HTTP/1.1\r\nHost: gateway",
+        b"GET / HTTP/3.0\r\nHost: gateway",
+        b"POST /api/v1/auth/login HTTP/1.1\r\nHost: gateway\r\nTransfer-Encoding: unknown",
+    ],
+    ids=["path", "version", "transfer-encoding"],
+)
+async def test_malformed_request_uses_the_common_format(request_head):
     host = httpx.URL(GATEWAY_URL).host
     reader, writer = await asyncio.open_connection(host, 80)
-    writer.write(b"GET /%zz HTTP/1.1\r\nHost: gateway\r\n\r\n")
+    writer.write(request_head + b"\r\n\r\n")
     await writer.drain()
     head, _, body = (await reader.read()).partition(b"\r\n\r\n")
     writer.close()

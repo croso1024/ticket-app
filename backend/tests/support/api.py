@@ -54,6 +54,8 @@ def make_settings(database_url: str, **overrides) -> Settings:
         "database_url": database_url,
         "allowed_origins": frozenset({ALLOWED_ORIGIN}),
         "db_pool_size": 10,
+        # 整合測試不經過金流服務（DESIGN.md「金流的異常」），刻意使用無法連線的位址
+        "payment_service_url": "http://127.0.0.1:1",
     }
     return Settings(**(values | overrides))
 

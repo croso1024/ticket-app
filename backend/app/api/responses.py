@@ -1,0 +1,109 @@
+"""錯誤回應，以及將例外轉為共同的錯誤格式。"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException
+
+from app.core.context import current_context
+from app.core.errors import AppError, ErrorCode
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    request_id: str | None
+    details: dict[str, Any]
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorBody
+
+
+def error_response(
+    code: ErrorCode,
+    *,
+    message: str | None = None,
+    details: dict[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
+    status: int | None = None,
+) -> JSONResponse:
+    context = current_context()
+    if context is not None:
+        context.error_code = code.code
+    body = ErrorBody(
+        code=code.code,
+        message=message if message is not None else code.message,
+        request_id=context.request_id if context else None,
+        details=details if details is not None else {},
+    )
+    return JSONResponse(
+        ErrorResponse(error=body).model_dump(),
+        status_code=status if status is not None else code.status,
+        headers=dict(headers) if headers else None,
+    )
+
+
+def documented_errors(*codes: ErrorCode) -> dict[int | str, dict[str, Any]]:
+    """端點的 `responses` 參數：在 OpenAPI 列出此端點特有的錯誤。"""
+    by_status: dict[int, list[ErrorCode]] = {}
+    for code in codes:
+        by_status.setdefault(code.status, []).append(code)
+    return {
+        status: {
+            "model": ErrorResponse,
+            "description": "、".join(f"`{code.code}`：{code.message}" for code in group),
+        }
+        for status, group in by_status.items()
+    }
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """未預期的例外由 RequestContextMiddleware 處理，才能帶上 request_id 並計入存取日誌。"""
+    app.add_exception_handler(AppError, _handle_app_error)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(HTTPException, _handle_http_exception)
+
+
+async def _handle_app_error(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, AppError)
+    return error_response(error.code, message=error.message, details=error.details)
+
+
+async def _handle_validation_error(_: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, RequestValidationError)
+    # 不回傳使用者輸入的內容：可能是密碼，也可能含有無法編碼的字元
+    fields = [
+        {"field": _field_name(item["loc"]), "message": item["msg"]} for item in error.errors()
+    ]
+    return error_response(ErrorCode.VALIDATION_FAILED, details={"fields": fields})
+
+
+def _field_name(location: tuple[int | str, ...]) -> str:
+    # 第一項是 body、path、query 等來源。JSON 格式錯誤時只有來源與位置，沒有欄位名稱
+    source, *path = location
+    names = [str(part) for part in path]
+    if not names or (source == "body" and len(path) == 1 and isinstance(path[0], int)):
+        return str(source)
+    return ".".join(names)
+
+
+_FRAMEWORK_ERRORS = {
+    400: ErrorCode.BAD_REQUEST,
+    403: ErrorCode.FORBIDDEN,
+    404: ErrorCode.NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
+    503: ErrorCode.SERVICE_UNAVAILABLE,
+}
+
+
+async def _handle_http_exception(_: Request, error: Exception) -> JSONResponse:
+    """框架自行產生的錯誤，例如路徑不存在與方法不支援。"""
+    assert isinstance(error, HTTPException)
+    fallback = ErrorCode.INTERNAL_ERROR if error.status_code >= 500 else ErrorCode.BAD_REQUEST
+    code = _FRAMEWORK_ERRORS.get(error.status_code, fallback)
+    return error_response(code, headers=error.headers, status=error.status_code)

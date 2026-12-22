@@ -470,6 +470,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 
 | 狀態碼 | `code` | 使用時機 |
 |---|---|---|
+| 400 | `bad_request` | 無法解析的 HTTP 請求，由 Gateway 或框架產生，例如網址格式錯誤或標頭過大。內容為 JSON 但格式錯誤時仍為 `validation_failed` |
 | 401 | `invalid_signature` | 金流回呼的簽章缺少或錯誤。不使用 `unauthenticated`，避免與登入憑證混淆 |
 | 405 | `method_not_allowed` | 路徑存在但不支援此方法。框架預設的錯誤也必須使用共同的格式 |
 | 409 | `event_already_published` | 發布後修改區域或售票時間，或匯入座位（E1、E8） |

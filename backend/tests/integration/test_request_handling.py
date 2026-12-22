@@ -14,7 +14,9 @@ from app.api.authorization import public, registered_routes
 from app.api.responses import parse_body
 from app.api.schemas import RequestBody, StrictInteger
 from app.core.errors import AppError, ErrorCode
+from tests.support.accounts import sign_in
 from tests.support.api import error_code, make_settings, running_api
+from tests.support.events import event_request
 
 
 async def test_health(api):
@@ -305,3 +307,23 @@ async def test_connections_closed_by_the_database_are_replaced(api, sql):
     await asyncio.sleep(0.05)
     responses = await asyncio.gather(*(api.client.get("/health") for _ in range(5)))
     assert [response.status_code for response in responses] == [200] * 5
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"title": "  "}, "至少需要 1 個字元"),
+        ({"title": "a" * 201}, "最多 200 個字元"),
+        ({"description": "a" * 5001}, "最多 5000 個字元"),
+        ({"zones": [{"zone_code": "", "price": 1}]}, "至少需要 1 個字元"),
+        ({"zones": [{"zone_code": "a" * 21, "price": 1}]}, "最多 20 個字元"),
+        ({"zones": []}, "至少需要 1 項"),
+        ({"zones": [{"zone_code": f"{n}", "price": 1} for n in range(101)]}, "最多 100 項"),
+    ],
+)
+async def test_length_errors_distinguish_text_from_lists(api, change, message):
+    account = await sign_in(api)
+    response = await account.client.post("/events", json=event_request(**change))
+    assert (response.status_code, error_code(response)) == (422, "validation_failed")
+    [problem] = response.json()["error"]["details"]["fields"]
+    assert problem["message"] == message

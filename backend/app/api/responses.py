@@ -132,7 +132,11 @@ _FIELD_MESSAGES = {
 
 
 def _field_message(item: Mapping[str, Any]) -> str:
-    template = _FIELD_MESSAGES.get(item["type"])
+    error_type = item["type"]
+    # 長度限制若套用在自訂的檢查之後（例如 Line），pydantic 對文字也回報陣列使用的類型
+    if error_type in ("too_short", "too_long") and isinstance(item.get("input"), str):
+        error_type = f"string_{error_type}"
+    template = _FIELD_MESSAGES.get(error_type)
     if template is None:
         return item["msg"]
     return template.format(**item.get("ctx", {}))

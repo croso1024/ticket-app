@@ -10,10 +10,11 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from app.api.app import create_app
-from app.core.config import Settings
+from app.core.config import ApiSettings
 from app.runtime import Runtime
 
 ALLOWED_ORIGIN = "http://localhost:8080"
+CALLBACK_SECRET = "test-secret"
 
 
 @dataclass(frozen=True)
@@ -49,19 +50,22 @@ async def warm_up(*apis: RunningApi) -> None:
     )
 
 
-def make_settings(database_url: str, **overrides) -> Settings:
+def make_settings(database_url: str, **overrides) -> ApiSettings:
     values = {
         "database_url": database_url,
         "allowed_origins": frozenset({ALLOWED_ORIGIN}),
         "db_pool_size": 10,
         # 整合測試不經過金流服務（DESIGN.md「金流的異常」），刻意使用無法連線的位址
         "payment_service_url": "http://127.0.0.1:1",
+        "payment_callback_secret": CALLBACK_SECRET,
     }
-    return Settings(**(values | overrides))
+    return ApiSettings(**(values | overrides))
 
 
 @asynccontextmanager
-async def running_api(settings: Settings, app: FastAPI | None = None) -> AsyncIterator[RunningApi]:
+async def running_api(
+    settings: ApiSettings, app: FastAPI | None = None
+) -> AsyncIterator[RunningApi]:
     """啟動一個 API 副本。同時啟動兩個即可模擬多副本。"""
     app = app if app is not None else create_app(settings)
     async with app.router.lifespan_context(app):

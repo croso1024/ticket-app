@@ -2,7 +2,7 @@
 
 讓大量使用者同時搶購有限座位的活動搶票平台，並附有供營運人員與管理者使用的即時流量監控後台。
 
-> 開發中。目前可啟動所有後端服務，並提供帳號、權限與活動的 API；尚無法購票，也沒有操作介面。進度見 [docs/PLAN.md](docs/PLAN.md)。
+> 開發中。目前可啟動所有後端服務，並以 API 完成註冊、建立活動、下單、付款、取消與退款；還沒有操作介面。進度見 [docs/PLAN.md](docs/PLAN.md)。
 
 ## 啟動
 
@@ -18,7 +18,7 @@ docker compose up -d --build
 |---|---|
 | `gateway` | Nginx，唯一對外開放的服務，使用主機的 port 8080，預設只接受這台電腦的連線 |
 | `api` | FastAPI，預設 2 個副本 |
-| `worker-short`、`worker-batch` | 背景工作 |
+| `worker-short`、`worker-batch` | 背景工作。前者負責逾時釋放、付款結果查詢與退款，後者目前沒有工作 |
 | `payment-service` | 模擬金流 |
 | `postgres` | 資料庫，資料保存在 volume `ticket-app_postgres-data` |
 | `init` | 一次性的初始化程序，完成後狀態為 `Exited (0)` |
@@ -78,7 +78,9 @@ docker compose -f compose.test.yaml run --build --rm tests
 
 ## 已知問題與未完成項目
 
-- 尚未實作：訂票與付款、座位匯入、即時座位圖、活動列表與修改、監控與告警、Excel 報表、操作介面。
+- 尚未實作：座位匯入、即時座位圖、活動列表與修改、監控與告警、Excel 報表、操作介面。
+- 目前沒有查詢座位編號的 API，指定座位下單時須由資料庫取得編號；指定區域與張數則不需要。
+- 下單使用的 idempotency key 不會自動清除（`DESIGN.md` B32）。
 - Swagger UI 的網頁資源由 CDN 載入，無法連上網路時看不到畫面，但不影響 API。
 - 沒有限制登入的嘗試次數。
 

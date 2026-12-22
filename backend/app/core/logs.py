@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, TextIO
 
 import asyncpg
+from pydantic import ValidationError
 from sqlalchemy import exc
 
 from app.core.context import current_context
@@ -275,9 +276,10 @@ class ServiceLogHandler(logging.Handler):
 
 
 def format_exception(error: BaseException) -> str:
-    """包含完整的 traceback 與造成此錯誤的例外，但省略資料庫錯誤中的資料內容。
+    """包含完整的 traceback 與造成此錯誤的例外，但省略其中的資料內容。
 
-    PostgreSQL 違反限制時，DETAIL 會列出整列資料，可能包含密碼雜湊與個人資料。
+    PostgreSQL 違反限制時，DETAIL 會列出整列資料，可能包含密碼雜湊與個人資料；
+    pydantic 驗證失敗的訊息則包含輸入值。
     """
     parts: list[str] = []
     current: BaseException | None = error
@@ -301,6 +303,11 @@ def _describe(error: BaseException) -> str:
         # 內容包含參數的值
         described = f"[{error.sqlstate}] {error.message or omitted}"
         return f"{described}（{error.constraint_name}）" if error.constraint_name else described
+    if isinstance(error, ValidationError):
+        problems = error.errors(include_input=False, include_context=False, include_url=False)
+        return "、".join(
+            f"{'.'.join(map(str, item['loc']))}（{item['type']}）" for item in problems
+        )
     # SQLAlchemy 將原始的錯誤訊息包在自己的例外中
     if isinstance(error, exc.StatementError) or type(error).__module__.startswith(
         "sqlalchemy.dialects."

@@ -26,6 +26,26 @@ class Checkpoint(StrEnum):
     EVENT_CREATED = "events.create.committed"
     # 發布時已鎖定活動，尚未檢查狀態
     EVENT_PUBLISH_LOCKED = "events.publish.locked"
+    # 下單時已取得 idempotency key 的鎖並確認沒有既有結果
+    ORDER_KEY_LOCKED = "orders.create.key_locked"
+    # 下單時已鎖定座位，尚未建立訂單
+    ORDER_SEATS_LOCKED = "orders.create.seats_locked"
+    # 下單的 transaction 已提交，尚未回應
+    ORDER_CREATED = "orders.create.committed"
+    # 取消時已鎖定訂單，尚未檢查狀態
+    ORDER_CANCEL_LOCKED = "orders.cancel.locked"
+    # 付款已提交，尚未呼叫金流服務
+    PAYMENT_CREATED = "payments.create.committed"
+    # 處理付款結果時已鎖定訂單與付款，尚未變更
+    PAYMENT_RESULT_LOCKED = "payments.result.locked"
+    # worker 已領取待查詢的付款並提交，尚未呼叫金流服務
+    PAYMENT_QUERY_CLAIMED = "payments.query.claimed"
+    # 金流服務已完成退款，尚未記錄
+    REFUND_COMPLETED = "payments.refund.completed"
+    # worker 已列出逾時的訂單，尚未鎖定
+    ORDER_EXPIRY_LISTED = "orders.expire.listed"
+    # worker 已鎖定逾時的訂單，尚未釋放座位
+    ORDER_EXPIRY_LOCKED = "orders.expire.locked"
 
 
 class PauseGate:

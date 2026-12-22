@@ -42,7 +42,7 @@ def upgrade() -> None:
             CONSTRAINT event_zones_id_event_id_key UNIQUE (id, event_id)
         )
     """)
-    # order_id 的外鍵須等第 4 項建立 orders 後補上（docs/PLAN.md）
+    # order_id 的外鍵於 0004 建立 orders 後加上
     op.execute("""
         CREATE TABLE seats (
             id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

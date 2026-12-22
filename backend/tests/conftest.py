@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 import asyncpg
 import pytest
 
+from app.tools.consistency import CHECKS
 from tests.support.api import RunningApi, make_settings, running_api
 from tests.support.database import check_is_test_database, recreate_database, truncate_all
 
@@ -45,3 +46,15 @@ async def sql(database_url: str) -> AsyncIterator[asyncpg.Connection]:
 async def api(database_url: str) -> AsyncIterator[RunningApi]:
     async with running_api(make_settings(database_url)) as running:
         yield running
+
+
+@pytest.fixture
+async def consistent_data(database_url: str) -> AsyncIterator[None]:
+    """測試結束後，座位、訂單、額度、付款與座位事件必須互相一致。"""
+    yield
+    connection = await asyncpg.connect(database_url)
+    try:
+        for name, query in CHECKS.items():
+            assert [dict(row) for row in await connection.fetch(query)] == [], name
+    finally:
+        await connection.close()

@@ -68,7 +68,6 @@ async def log_in(db: Database, *, email: str, password: str, ttl_hours: int) -> 
 
     await checkpoint(Checkpoint.LOGIN_PASSWORD_VERIFIED)
 
-    token = secrets.token_urlsafe(32)
     async with db.transaction() as connection:
         # 鎖住帳號再確認狀態。否則在驗證密碼期間停用帳號時，停用的一方刪不到這筆尚未建立的憑證，
         # 之後重新啟用帳號，這筆憑證就會恢復有效
@@ -83,14 +82,21 @@ async def log_in(db: Database, *, email: str, password: str, ttl_hours: int) -> 
             text("DELETE FROM sessions WHERE user_id = :id AND expires_at <= now()"),
             {"id": user.id},
         )
-        await connection.execute(
-            text("""
-                INSERT INTO sessions (token_hash, user_id, expires_at)
-                VALUES (:token_hash, :user_id, now() + make_interval(hours => :ttl_hours))
-            """),
-            {"token_hash": _hash_token(token), "user_id": user.id, "ttl_hours": ttl_hours},
-        )
+        token = await create_session(connection, user.id, ttl_hours=ttl_hours)
     return _user(user), token
+
+
+async def create_session(connection: AsyncConnection, user_id: int, *, ttl_hours: int) -> str:
+    """建立新的憑證並回傳 token。呼叫端須先確認身分與帳號狀態。"""
+    token = secrets.token_urlsafe(32)
+    await connection.execute(
+        text("""
+            INSERT INTO sessions (token_hash, user_id, expires_at)
+            VALUES (:token_hash, :user_id, now() + make_interval(hours => :ttl_hours))
+        """),
+        {"token_hash": _hash_token(token), "user_id": user_id, "ttl_hours": ttl_hours},
+    )
+    return token
 
 
 async def log_out(db: Database, token: str) -> None:

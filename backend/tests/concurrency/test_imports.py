@@ -186,18 +186,43 @@ async def test_publishing_before_and_during_writing(sql, owner, draft, workers):
     assert (await get_import(owner, job))["status"] == "succeeded"
 
 
-async def test_progress_is_visible_before_the_seats_are_committed(sql, owner, draft, workers):
+async def test_progress_is_visible_before_the_seats_are_committed(
+    sql, owner, draft, workers, monkeypatch
+):
+    """每次更新後都由另一條連線讀取，確認外界立即看得到。"""
     job = await create_import(owner, draft, LARGE)
-    with pause_at(Checkpoint.IMPORT_BATCH_WRITTEN, limit=None) as gate:
-        running = asyncio.create_task(run_task(workers[0], TASK_NAME))
-        await gate.reached()
-        progress = await get_import(owner, job)
-        assert (progress["status"], progress["phase"]) == ("running", "writing")
-        assert (progress["processed_rows"], progress["total_rows"]) == (0, LARGE_COUNT)
-        gate.release()
-        assert await running
+    seen = []
+    update, parse = jobs._update_progress, jobs.parse_file
+
+    async def observed_update(*arguments):
+        await update(*arguments)
+        current = await get_import(owner, job)
+        assert (current["status"], await seat_count(sql)) == ("running", 0)
+        seen.append((current["phase"], current["processed_rows"], current["total_rows"]))
+
+    def slow_parse(content, file_format, zones, progress):
+        progress.processed_rows = 1234
+        time.sleep(0.3)
+        return parse(content, file_format, zones, progress)
+
+    monkeypatch.setattr(jobs, "PROGRESS_INTERVAL_SECONDS", 0.1)
+    monkeypatch.setattr(jobs, "_update_progress", observed_update)
+    monkeypatch.setattr(jobs, "parse_file", slow_parse)
+    assert await run_task(workers[0], TASK_NAME)
+    assert seen[0] == ("validating", 1234, None)
+    assert [item for item in seen if item[0] == "writing"] == [
+        ("writing", processed, LARGE_COUNT) for processed in (0, 10_000, 20_000, 25_000)
+    ]
     finished = await get_import(owner, job)
     assert (finished["phase"], finished["processed_rows"]) == (None, LARGE_COUNT)
+
+
+async def test_late_progress_does_not_change_a_finished_job(owner, draft, workers):
+    """失去鎖的 worker 可能在其他 worker 完成後才更新進度。"""
+    first, second = workers
+    finished = await import_file(first, owner, draft, VALID)
+    await jobs._update_progress(second.db, finished["id"], "writing", 1, 9)
+    assert await get_import(owner, finished) == finished
 
 
 # 多個 worker
@@ -399,29 +424,31 @@ async def test_killed_worker_is_taken_over(
 
 async def test_another_running_worker_takes_over(sql, database_url, owner, draft):
     """兩個 worker 都已在執行：第一個被終止後，不需重新啟動任何程序。"""
-    with (
-        worker_process("batch", database_url, WORKER_POLL_INTERVAL_SECONDS="2") as other,
-        worker_process(
-            "batch",
-            database_url,
-            CHECKPOINT_KILL_AT=Checkpoint.IMPORT_BATCH_WRITTEN,
-            # 輪詢較頻繁，因此一定先領取
-            WORKER_POLL_INTERVAL_SECONDS="0.05",
-        ) as killed,
-    ):
-        for process in (killed, other):
-            while "worker_ready" not in process.output:
-                assert process.process.poll() is None, process.output
-                await asyncio.sleep(0.02)
-        # 第一次輪詢在啟動後立即執行，等它結束後才建立 job
-        await asyncio.sleep(0.3)
-        job = await create_import(owner, draft, LARGE)
-        assert killed.wait_for_exit() == KILLED
 
-        async def status() -> str:
-            return (await get_import(owner, job))["status"]
+    async def wait_until_ready(process) -> None:
+        while "worker_ready" not in process.output:
+            assert process.process.poll() is None, process.output
+            await asyncio.sleep(0.02)
 
-        await wait_until_equal(status, "succeeded")
-        assert other.process.poll() is None
+    with worker_process(
+        "batch",
+        database_url,
+        CHECKPOINT_KILL_AT=Checkpoint.IMPORT_BATCH_WRITTEN,
+        WORKER_POLL_INTERVAL_SECONDS="0.05",
+    ) as killed:
+        await wait_until_ready(killed)
+        # 後啟動且輪詢間隔較長，因此一定由上方的 worker 先領取
+        with worker_process("batch", database_url, WORKER_POLL_INTERVAL_SECONDS="3") as other:
+            await wait_until_ready(other)
+            # 第一次輪詢在啟動後立即執行，等它結束後才建立 job
+            await asyncio.sleep(0.3)
+            job = await create_import(owner, draft, LARGE)
+            assert killed.wait_for_exit() == KILLED
+
+            async def status() -> str:
+                return (await get_import(owner, job))["status"]
+
+            await wait_until_equal(status, "succeeded")
+            assert other.process.poll() is None
     assert await seat_count(sql) == LARGE_COUNT
     assert await sql.fetchval("SELECT attempts FROM import_jobs") == 2

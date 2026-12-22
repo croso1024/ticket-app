@@ -16,7 +16,7 @@ docker compose up -d --build
 
 | 服務 | 用途 |
 |---|---|
-| `gateway` | Nginx，唯一對外開放的服務，使用主機的 port 8080 |
+| `gateway` | Nginx，唯一對外開放的服務，使用主機的 port 8080，預設只接受這台電腦的連線 |
 | `api` | FastAPI，預設 2 個副本 |
 | `worker-short`、`worker-batch` | 背景工作 |
 | `payment-service` | 模擬金流 |
@@ -25,6 +25,7 @@ docker compose up -d --build
 
 - **調整參數**：將 `.env.example` 複製為 `.env` 後修改，再執行一次啟動指令。每個參數的用途、單位與預設值都寫在檔案內。
 - **port 8080 已被使用**：設定 `GATEWAY_PORT`。
+- **讓其他裝置連線**：設定 `GATEWAY_BIND_ADDRESS`，並先更換預設的密碼與金鑰，說明見 `.env.example`。
 - **查看日誌**：`docker compose logs -f api`，每行為一筆 JSON。
 - **停止**：`docker compose down`。加上 `-v` 會一併刪除資料庫內容。
 

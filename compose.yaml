@@ -128,7 +128,7 @@ services:
   gateway:
     build: ./infra/gateway
     ports:
-      - "${GATEWAY_PORT:-8080}:80"
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
     depends_on:
       api:
         condition: service_healthy

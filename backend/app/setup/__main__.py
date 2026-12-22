@@ -1,6 +1,6 @@
 """一次性的初始化程序：python -m app.setup
 
-建立資料表與金流服務的資料庫帳號。可重複執行，每次啟動服務時都會執行一次。
+建立資料表、金流服務的資料庫帳號與三種角色的測試帳號。可重複執行，每次啟動服務時都會執行一次。
 """
 
 import asyncio
@@ -12,16 +12,23 @@ from pydantic_settings import SettingsConfigDict
 
 from app.core.config import ConfigError, Settings
 from app.core.database import Database, is_database_unavailable
+from app.modules.auth.roles import Role
 from app.setup.migrations import upgrade_schema
 from app.setup.payment_log_role import provision_payment_log_role
+from app.setup.seed_accounts import ensure_test_accounts
 
 CONNECT_ATTEMPTS = 30
+
+TestAccountPassword = Annotated[SecretStr, Field(min_length=8, max_length=128)]
 
 
 class SetupSettings(Settings):
     model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True, frozen=True)
 
     payment_log_db_password: Annotated[SecretStr, Field(min_length=1)]
+    test_admin_password: TestAccountPassword
+    test_user_password: TestAccountPassword
+    test_viewer_password: TestAccountPassword
 
 
 async def run(settings: SetupSettings) -> None:
@@ -33,6 +40,14 @@ async def run(settings: SetupSettings) -> None:
             await upgrade_schema(connection)
             await provision_payment_log_role(
                 connection, settings.payment_log_db_password.get_secret_value()
+            )
+            await ensure_test_accounts(
+                connection,
+                {
+                    Role.ADMIN: settings.test_admin_password.get_secret_value(),
+                    Role.USER: settings.test_user_password.get_secret_value(),
+                    Role.VIEWER: settings.test_viewer_password.get_secret_value(),
+                },
             )
     finally:
         await db.close()

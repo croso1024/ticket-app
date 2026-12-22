@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # A14：以逗號分隔。NoDecode 讓 pydantic-settings 不把內容當成 JSON 解析
     allowed_origins: Annotated[frozenset[str], NoDecode] = frozenset()
 
+    session_ttl_hours: Annotated[int, Field(ge=1, le=24 * 365)] = 24 * 7
+    # 只在以 https 提供服務時開啟，否則瀏覽器不會送出 cookie
+    session_cookie_secure: bool = False
+
     # 定點故障注入，只供測試使用（見 app/core/checkpoints.py）。名稱不存在時拒絕啟動
     checkpoint_kill_at: Checkpoint | None = None
 

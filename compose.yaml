@@ -41,6 +41,9 @@ services:
     environment:
       <<: *backend-environment
       PAYMENT_LOG_DB_PASSWORD: ${PAYMENT_LOG_DB_PASSWORD:-payment_logger_dev}
+      TEST_ADMIN_PASSWORD: ${TEST_ADMIN_PASSWORD:-admin-password}
+      TEST_USER_PASSWORD: ${TEST_USER_PASSWORD:-user-password}
+      TEST_VIEWER_PASSWORD: ${TEST_VIEWER_PASSWORD:-viewer-password}
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +58,8 @@ services:
     environment:
       <<: *backend-environment
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:${GATEWAY_PORT:-8080},http://127.0.0.1:${GATEWAY_PORT:-8080}}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
     depends_on:
       init:
         condition: service_completed_successfully

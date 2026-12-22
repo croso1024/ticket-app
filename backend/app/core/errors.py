@@ -8,9 +8,13 @@ class ErrorCode(Enum):
     """每個 code 固定對應一個狀態碼與預設訊息。前端只依 code 判斷，既有的 code 不可改變意義。"""
 
     BAD_REQUEST = ("bad_request", 400, "無法解析請求")
+    UNAUTHENTICATED = ("unauthenticated", 401, "請先登入")
+    INVALID_CREDENTIALS = ("invalid_credentials", 401, "帳號或密碼錯誤")
     FORBIDDEN = ("forbidden", 403, "沒有權限執行此操作")
+    ACCOUNT_DISABLED = ("account_disabled", 403, "帳號已停用")
     NOT_FOUND = ("not_found", 404, "找不到指定的資源")
     METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "此路徑不支援這個方法")
+    EMAIL_ALREADY_REGISTERED = ("email_already_registered", 409, "此 email 已註冊")
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
     INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
     SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")

@@ -34,6 +34,8 @@ class Database:
             hide_parameters=True,
         )
         event.listen(self._engine.sync_engine, "checkout", _discard_closed_connection)
+        # 與上方共用連線池
+        self._autocommit_engine = self._engine.execution_options(isolation_level="AUTOCOMMIT")
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[AsyncConnection]:
@@ -44,8 +46,14 @@ class Database:
         async with self._engine.begin() as connection:
             yield connection
 
+    @asynccontextmanager
+    async def autocommit(self) -> AsyncIterator[AsyncConnection]:
+        """供單一查詢使用，省去 BEGIN 與 ROLLBACK 的兩次往返。多個敘述之間沒有一致的快照。"""
+        async with self._autocommit_engine.connect() as connection:
+            yield connection
+
     async def ping(self) -> None:
-        async with self._engine.connect() as connection:
+        async with self.autocommit() as connection:
             await connection.execute(text("SELECT 1"))
 
     async def close(self) -> None:

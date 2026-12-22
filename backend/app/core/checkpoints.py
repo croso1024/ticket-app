@@ -18,7 +18,10 @@ from enum import StrEnum
 class Checkpoint(StrEnum):
     """所有檢查點的名稱。新增時在此加一項，並於程式的對應位置呼叫 `checkpoint()`。"""
 
+    # worker 已就緒，尚未開始輪詢
     WORKER_STARTED = "worker.started"
+    # 登入時密碼已驗證，尚未建立憑證
+    LOGIN_PASSWORD_VERIFIED = "auth.login.password_verified"
 
 
 class PauseGate:

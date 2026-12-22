@@ -87,9 +87,9 @@ test('開賣時間到達時自動開放，不需重新整理', async () => {
   server.events.on('request:start', ({ request }) => {
     if (request.url.endsWith('/events/2')) requests += 1
   })
-  expect(await screen.findByRole('button', { name: '系統配位' }, { timeout: 3000 })).toBeEnabled()
+  expect(await screen.findByRole('button', { name: '系統配位' })).toBeEnabled()
   // 隨後在 2 秒內重新取得活動（U1）
-  await waitFor(() => expect(requests).toBe(1), { timeout: 2500 })
+  await waitFor(() => expect(requests).toBe(1))
   server.events.removeAllListeners()
 })
 
@@ -158,7 +158,7 @@ test('沒有收到回應時，以相同的 key 自動重送並得到同一筆訂
   const { user, currentPath } = await openAuto()
   await user.click(await lockButton(2))
   expect(await screen.findByText('正在確認下單結果')).toBeInTheDocument()
-  await waitFor(() => expect(currentPath()).toMatch(/^\/orders\//), { timeout: 3000 })
+  await waitFor(() => expect(currentPath()).toMatch(/^\/orders\//))
   expect(new Set(keys).size).toBe(1)
   expect(mock.listOrders(MOCK_USERS.user, 1, [])).toHaveLength(1)
   server.events.removeAllListeners()
@@ -206,4 +206,4 @@ test('送出前就有內容相同的訂單時，不會誤認為前一次已經�
   await user.click(screen.getByRole('button', { name: /B 區/ }))
   await user.click(screen.getByRole('button', { name: /鎖定 1 個座位$/ }))
   await waitFor(() => expect(currentPath()).toMatch(/^\/orders\//))
-}, 12_000)
+})

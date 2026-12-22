@@ -24,20 +24,20 @@ test('付款成功後自動更新，再取消並等待退款完成', async () =>
   expect(await screen.findByText('付款處理中')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '取消訂單' })).not.toBeInTheDocument()
 
-  await user.click(await screen.findByRole('button', { name: '取消並退款' }, { timeout: 3000 }))
+  await user.click(await screen.findByRole('button', { name: '取消並退款' }))
   expect(screen.getByText('將退款 NT$10,080，座位會立即釋出。要取消嗎？')).toBeInTheDocument()
   await confirmCancel(user)
   expect(await screen.findByText('訂單已取消，退款處理中')).toBeInTheDocument()
   // 退款中每 5 秒查詢一次
   expect(await screen.findByText('訂單已取消，已全額退款', {}, { timeout: 7000 })).toBeInTheDocument()
-}, 12_000)
+})
 
 test('付款失敗後可再試一次', async () => {
   const { mock } = startTicketing()
   mock.paymentResult = 'failed'
   const { user } = renderApp(`/orders/${placeOrder(mock).id}`)
   await user.click(await payButton())
-  expect(await screen.findByText('付款失敗，可再試一次', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('付款失敗，可再試一次')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '重新付款 NT$10,080' })).toBeEnabled()
 })
 
@@ -65,11 +65,11 @@ test('倒數歸零後顯示確認中，由後端回覆是否逾時', async () =>
     ),
   )
   renderApp(`/orders/${order.id}`)
-  expect(await screen.findByText('保留時間已到', {}, { timeout: 2000 })).toBeInTheDocument()
+  expect(await screen.findByText('保留時間已到')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '確認中' })).toBeDisabled()
   expect(screen.queryByRole('button', { name: /付款/ })).not.toBeInTheDocument()
   status = 'expired'
-  expect(await screen.findByRole('heading', { name: '訂單已逾時' }, { timeout: 2000 })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '訂單已逾時' })).toBeInTheDocument()
 })
 
 test('付款時訂單已逾時，依最新的狀態顯示，不說明是否扣款', async () => {
@@ -106,7 +106,7 @@ test('付款沒有收到回應時，先重新取得訂單，不自動重送', as
   expect(await screen.findByText('付款處理中')).toBeInTheDocument()
   // 已得知付款正在處理，不可再顯示無法連線
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  expect(await screen.findByText('購票完成', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('購票完成')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(payments).toBe(1)
 })
@@ -129,7 +129,7 @@ test('已在另一個分頁付款，之後付款失敗時，不留下過期的�
   const button = await payButton()
   mock.startPayment(MOCK_USERS.user, order.id)
   await user.click(button)
-  expect(await screen.findByText('付款失敗，可再試一次', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('付款失敗，可再試一次')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 

@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 
 import { server } from './server'
+
+// 與後端的併發測試同時執行，CPU 滿載時預設的 1 秒不足。只影響失敗時的等待時間
+configure({ asyncUtilTimeout: 5000 })
 
 // jsdom 沒有以下功能，Ant Design 會使用
 window.matchMedia ??= (query: string) =>

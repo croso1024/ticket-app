@@ -187,7 +187,7 @@ test('重新連線後更新座位與自己的訂單', async () => {
   await screen.findByText(/連線中斷，正在重新連線/)
   // 中斷期間在另一個裝置下單
   placeOrder(mock, 2)
-  expect(await screen.findByText('可購買 8，鎖定中 2', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('可購買 8，鎖定中 2')).toBeInTheDocument()
   expect(await screen.findByText('1 筆訂單等待付款')).toBeInTheDocument()
 })
 
@@ -228,7 +228,7 @@ test('前一次其實已經成功時引導付款，並恢復判斷已選取的�
   expect(await lockButton(1)).toBeEnabled()
   takeSeats(mock, [3])
   expect(await screen.findByRole('button', { name: /請先選擇座位$/ })).toBeInTheDocument()
-}, 12_000)
+})
 
 test('漏了事件時自動重新取得', async () => {
   const { mock, stream } = startTicketing()
@@ -236,7 +236,7 @@ test('漏了事件時自動重新取得', async () => {
   await isLive()
   stream.drop(() => takeSeats(mock, [1]))
   takeSeats(mock, [2])
-  expect(await screen.findByText('可購買 8，鎖定中 2', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('可購買 8，鎖定中 2')).toBeInTheDocument()
 })
 
 test('即時連線以 4401 關閉且憑證已失效時，導向登入頁', async () => {

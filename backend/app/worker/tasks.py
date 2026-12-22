@@ -13,7 +13,7 @@ def get_tasks(kind: WorkerKind, settings: Settings) -> Sequence[WorkerTask]:
     """輪詢間隔由 `settings` 取得，可用環境變數調整。"""
     match kind:
         case "short":
-            # 逾時釋放、付款查詢、退款、座位事件編號（docs/PLAN.md 第 4 項）
+            # 逾時釋放、付款查詢、退款（docs/PLAN.md 第 4 項）、座位事件編號（第 7 項）
             return ()
         case "batch":
             # 匯入（第 6 項）、報表匯出（第 10 項）

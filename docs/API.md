@@ -156,6 +156,8 @@
 - 兩支訂單列表都由新到舊排序，可用 `event_id` 與 `status` 篩選，`status` 可重複指定。`GET /admin/orders` 另有 `user_id`。
 - Admin 為他人的訂單付款時回覆 `forbidden`，不是 `not_found`，因為 Admin 本來就能看到該訂單。
 - 付款不需要請求內容，回傳更新後的訂單。金流服務無法連線時仍回覆 202，結果由主動查詢補上（B21）。
+- 付款在同一個請求內呼叫金流服務，最多等待 5 秒（可調）。訂單於呼叫結束後才讀取，否則 `server_time` 會是等待之前的時間，造成倒數錯誤（B24）。
+- 對已過期限的訂單付款或取消時回覆 `order_expired`（B31）。
 
 ### 報表
 
@@ -259,13 +261,14 @@
 - 每筆 1～4 張，`seat_ids` 不可重複。超過 4 張為 `validation_failed`；與既有訂單合計超過 4 張才是 `purchase_limit_exceeded`。
 - 座位或區域不屬於該活動時回覆 `validation_failed`，不使用 `seats_unavailable`，以免計入購票失敗率（M7）。
 - 他人的草稿回覆 `not_found`；建立者或 Admin 對草稿下單則為 `sale_not_open`（`not_published`）。
+- 欄位格式之後依序檢查：idempotency key、活動是否可見、售票期間、座位或區域屬於該活動、限購、座位。遇到第一個不符合的條件即回覆。
 
 相同 key 重送時：
 
 | 第一次請求 | 回應 |
 |---|---|
 | 已成功 | 201 與當時保存的訂單，但 `server_time` 為目前時間 |
-| 仍在處理 | 409 `idempotency_in_progress`（B16） |
+| 仍在處理 | 409 `idempotency_in_progress`（B16）。此時無法得知第一次的內容，因此內容不同時也相同 |
 | 業務失敗：`sale_not_open`、`purchase_limit_exceeded`、`seats_unavailable` | 相同的狀態碼、`code` 與 `details`（B17） |
 | 其他失敗 | 結果不保存，視為新的請求 |
 | 內容不同 | 422 `idempotency_key_reused`（B18） |
@@ -517,9 +520,10 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | `job_not_ready` | `{ "status": "running" }` |
 | `seats_unavailable` | `{ "seat_ids": [502] }`；系統配位時不提供 |
 | `sale_not_open` | `{ "reason": "ended" }` |
+| `purchase_limit_exceeded` | `{ "limit": 4, "remaining": 1 }` |
 | `order_state_conflict` | `{ "status": "cancelled" }` |
 
-後三項的內容已定於 `DESIGN.md`，此處只決定欄位名稱。
+後四項的內容已定於 `DESIGN.md`，此處只決定欄位名稱。
 
 ## 六、本文件補充的決定
 

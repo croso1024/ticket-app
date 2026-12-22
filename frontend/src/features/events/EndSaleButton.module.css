@@ -1,0 +1,20 @@
+.warning {
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: #fde7e3;
+  color: #7e1508;
+  font-weight: 700;
+}
+
+.effects {
+  margin: 0;
+}
+
+.effects dt {
+  font-weight: 600;
+}
+
+.effects dd {
+  margin: 0 0 12px;
+  color: #3c4452;
+}

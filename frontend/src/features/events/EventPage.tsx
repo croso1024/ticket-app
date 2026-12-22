@@ -18,10 +18,12 @@ import { clockOffset } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
 import { useIdParam } from '@/shared/useIdParam'
 
+import { EndSaleButton } from './EndSaleButton'
 import styles from './EventPage.module.css'
 import { PendingOrders } from './PendingOrders'
 import { isSoldOut, PurchasePanel, quotaOf, type PurchaseMode } from './PurchasePanel'
 import { eventQuery } from './queries'
+import { SaleBadge } from './SaleBadge'
 import { useSalePhase } from './salePhase'
 import { SeatSection } from './SeatSection'
 import { useSeatPicks } from './useSeatPicks'
@@ -100,6 +102,7 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
         <div className={styles.state}>
           <SaleState event={event} phase={phase} seatCount={total} />
           {!seats.layoutError && <ConnectionState status={seats.status} />}
+          {user.role === 'admin' && <EndSaleButton event={event} phase={phase} />}
         </div>
       </div>
       <ZoneCards zones={event.zones} selected={zone} counts={counts} onSelect={setZoneCode} />
@@ -149,13 +152,6 @@ function sumCounts(counts: ZoneCount[]): ZoneCount {
   return { available: sum('available'), held: sum('held'), sold: sum('sold'), total: sum('total') }
 }
 
-const PHASE_NAMES: Record<SaleStatus, string> = {
-  not_published: '草稿',
-  not_started: '尚未開賣',
-  on_sale: '販售中',
-  ended: '售票結束',
-}
-
 interface SaleStateProps {
   event: Event
   phase: SaleStatus
@@ -163,20 +159,14 @@ interface SaleStateProps {
 }
 
 function SaleState({ event, phase, seatCount }: SaleStateProps) {
-  const isAvailable = phase === 'on_sale' && !isSoldOut(seatCount)
-  const name =
-    phase === 'on_sale' && !isAvailable
-      ? seatCount?.held
-        ? '暫無座位'
-        : '已售完'
-      : PHASE_NAMES[phase]
+  const soldOut = seatCount?.held ? 'unavailable' : 'sold_out'
   const time =
     phase === 'not_started' || phase === 'not_published'
       ? `${formatDateTime(event.sale_starts_at)} 開賣`
       : `${formatDateTime(event.sale_ends_at)} ${phase === 'ended' ? '結束' : '結束售票'}`
   return (
     <>
-      <span className={`${styles.badge} ${isAvailable ? styles.onSale : ''}`}>{name}</span>
+      <SaleBadge state={phase === 'on_sale' && isSoldOut(seatCount) ? soldOut : phase} />
       <span className={`${ui.secondary} ${ui.number}`}>{time}</span>
     </>
   )

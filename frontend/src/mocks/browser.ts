@@ -19,6 +19,27 @@ mock.addEvent({ id: 1 }, [
   regularZone('B', 3800, 30, 50),
   regularZone('C', 1200, 73, 100),
 ])
+// 排與號不規則的活動：較短的排、不連續的號碼、文字的排名
+mock.addEvent({ id: 2, title: '小劇場：不規則的座位', category: '戲劇' }, [
+  {
+    zone_code: 'VIP',
+    price: 2000,
+    rows: [
+      { row_label: 'AA', seat_numbers: [5, 6, 7, 8] },
+      { row_label: 'BB', seat_numbers: [1, 2, 3, 5, 6, 7, 8, 10, 11, 12] },
+    ],
+  },
+  {
+    zone_code: '二樓看台',
+    price: 800,
+    rows: Array.from({ length: 5 }, (_, row) => ({
+      row_label: String(row + 1),
+      seat_numbers: Array.from({ length: 20 - row * 2 }, (_, i) => row * 100 + i + 1),
+    })),
+  },
+])
+const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+mock.addEvent({ id: 3, title: '一分鐘後開賣', sale_starts_at: inMinutes(1) }, [regularZone('A', 500, 10, 20)])
 
 /** 每 200 毫秒有數個座位改變，並釋放逾時的訂單。 */
 function simulateOtherBuyers(): void {

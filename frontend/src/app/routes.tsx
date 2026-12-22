@@ -5,6 +5,7 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
 import { RequireLogin } from '@/features/auth/RequireLogin'
 import { EventPage } from '@/features/events/EventPage'
+import { EventsPage } from '@/features/events/EventsPage'
 import { OrderPage } from '@/features/orders/OrderPage'
 import { OrdersPage } from '@/features/orders/OrdersPage'
 import { PageError } from '@/shared/PageState'
@@ -28,7 +29,7 @@ export const routes: RouteObject[] = [
             element: <Layout />,
             children: [
               { path: '/', element: <Navigate to="/events" replace /> },
-              { path: '/events', element: null },
+              { path: '/events', element: <EventsPage /> },
               { path: '/events/:eventId', element: <EventPage /> },
               { path: '/orders', element: <OrdersPage /> },
               { path: '/orders/:orderId', element: <OrderPage /> },

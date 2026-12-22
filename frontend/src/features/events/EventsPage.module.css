@@ -1,0 +1,42 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.filters > * {
+  flex: 1 1 200px;
+}
+
+.filters > :first-child {
+  flex-grow: 2;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.item:hover,
+.item:focus-visible {
+  border-color: #1d5fd1;
+}
+
+.item h2 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}

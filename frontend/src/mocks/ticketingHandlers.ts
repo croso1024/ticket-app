@@ -26,10 +26,45 @@ async function respond(
 }
 
 const serverTime = () => new Date().toISOString()
+
+/** 真正的 cursor 內容不公開；此處只以位置表示，不模擬翻頁期間新增資料的情況。 */
+function page(items: object[], query: URLSearchParams): JsonBodyType {
+  const start = Number(query.get('cursor') ?? 0)
+  const end = start + Number(query.get('limit') ?? 20)
+  return {
+    items: items.slice(start, end),
+    next_cursor: end < items.length ? String(end) : null,
+    server_time: serverTime(),
+  } as unknown as JsonBodyType
+}
+
 const idOf = (params: Record<string, string | readonly string[] | undefined>) => Number(params.id)
 
 export function eventHandlers(mock: TicketingMock, currentUser: CurrentUser): RequestHandler[] {
   return [
+    http.get(api('/events'), ({ request }) => {
+      const query = new URL(request.url).searchParams
+      const sort = query.get('sort') ?? '-created_at'
+      const field = sort.replace('-', '') as 'created_at' | 'sale_starts_at'
+      const direction = sort.startsWith('-') ? -1 : 1
+      return respond(currentUser, (user) => {
+        const events = mock
+          .listEvents(user)
+          .filter(
+            (event) =>
+              event.title.includes(query.get('q') ?? '') &&
+              [null, event.category].includes(query.get('category')),
+          )
+          .sort((a, b) => direction * (a[field].localeCompare(b[field]) || a.id - b.id))
+        return page(events, query)
+      })
+    }),
+    http.post(api('/admin/events/:id/end-sale'), ({ params }) =>
+      respond(currentUser, (user) => {
+        if (user.role !== 'admin') throw new Rejection(403, 'forbidden')
+        return { ...mock.endSale(idOf(params)), server_time: serverTime() } as unknown as JsonBodyType
+      }),
+    ),
     http.get(api('/events/:id'), ({ params }) =>
       respond(currentUser, (user) => ({
         ...mock.getEvent(user, idOf(params)),
@@ -60,16 +95,13 @@ export function orderHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
     http.get(api('/orders'), ({ request }) => {
       const query = new URL(request.url).searchParams
       const eventId = query.get('event_id')
-      const start = Number(query.get('cursor') ?? 0)
-      const limit = Number(query.get('limit') ?? 20)
       return respond(
         currentUser,
-        (user) => {
-          const orders = mock.listOrders(user, eventId === null ? null : Number(eventId), query.getAll('status'))
-          const next_cursor = start + limit < orders.length ? String(start + limit) : null
-          const items = orders.slice(start, start + limit)
-          return { items, next_cursor, server_time: serverTime() } as unknown as JsonBodyType
-        },
+        (user) =>
+          page(
+            mock.listOrders(user, eventId === null ? null : Number(eventId), query.getAll('status')),
+            query,
+          ),
         { buyersOnly },
       )
     }),

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 
@@ -10,6 +10,12 @@ import { placeOrder, startTicketing } from '@/test/ticketing'
 
 const payButton = () => screen.findByRole('button', { name: /付款 NT\$10,080/ })
 
+/** 確認按鈕短暫延遲後才可按下。 */
+async function confirmCancel(user: ReturnType<typeof renderApp>['user']) {
+  await waitFor(() => expect(screen.getByRole('button', { name: '確定取消' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: '確定取消' }))
+}
+
 test('付款成功後自動更新，再取消並等待退款完成', async () => {
   const { mock } = startTicketing()
   const { user } = renderApp(`/orders/${placeOrder(mock).id}`)
@@ -19,7 +25,7 @@ test('付款成功後自動更新，再取消並等待退款完成', async () =>
 
   await user.click(await screen.findByRole('button', { name: '取消並退款' }, { timeout: 3000 }))
   expect(screen.getByText('將退款 NT$10,080，座位會立即釋出。要取消嗎？')).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: '確定取消' }))
+  await confirmCancel(user)
   expect(await screen.findByText('訂單已取消，退款處理中')).toBeInTheDocument()
   // 退款中每 5 秒查詢一次
   expect(await screen.findByText('訂單已取消，已全額退款', {}, { timeout: 7000 })).toBeInTheDocument()
@@ -42,7 +48,7 @@ test('取消前須再次確認，可選擇保留', async () => {
   await user.click(screen.getByRole('button', { name: '保留訂單' }))
   expect(mock.getOrder(MOCK_USERS.user, order.id).status).toBe('pending_payment')
   await user.click(screen.getByRole('button', { name: '取消訂單' }))
-  await user.click(screen.getByRole('button', { name: '確定取消' }))
+  await confirmCancel(user)
   expect(await screen.findByRole('heading', { name: '訂單已取消' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '重新選位' })).toHaveAttribute('href', '/events/1')
 })
@@ -119,7 +125,7 @@ test('售票提前結束後，無法自行取消已付款的訂單', async () =>
   server.use(http.post(api('/orders/:id/cancel'), () => errorResponse(409, 'cancellation_not_allowed')))
   const { user } = renderApp(`/orders/${order.id}`)
   await user.click(await screen.findByRole('button', { name: '取消並退款' }))
-  await user.click(screen.getByRole('button', { name: '確定取消' }))
+  await confirmCancel(user)
   expect(await screen.findByText('售票已結束，無法自行取消')).toBeInTheDocument()
 })
 
@@ -150,4 +156,44 @@ test('沒有訂單時提供前往活動的連結', async () => {
   startTicketing()
   renderApp('/orders')
   expect(await screen.findByText('還沒有訂單')).toBeInTheDocument()
+})
+
+test('連點兩下取消按鈕，不會略過確認', async () => {
+  const { mock } = startTicketing()
+  const order = placeOrder(mock)
+  const { user } = renderApp(`/orders/${order.id}`)
+  await user.click(await screen.findByRole('button', { name: '取消訂單' }))
+  await user.click(screen.getByRole('button', { name: '確定取消' }))
+  expect(screen.getByText('取消後座位會立即釋出，要取消嗎？')).toBeInTheDocument()
+  expect(mock.getOrder(MOCK_USERS.user, order.id).status).toBe('pending_payment')
+})
+
+test('快速連點付款時只送出一次', async () => {
+  const { mock } = startTicketing()
+  let payments = 0
+  server.events.on('request:start', ({ request }) => {
+    if (request.url.endsWith('/payments')) payments += 1
+  })
+  renderApp(`/orders/${placeOrder(mock).id}`)
+  const button = await payButton()
+  // 在同一次更新內點選兩次，按鈕還來不及停用
+  act(() => {
+    button.click()
+    button.click()
+  })
+  expect(await screen.findByText('付款處理中')).toBeInTheDocument()
+  expect(payments).toBe(1)
+  server.events.removeAllListeners()
+})
+
+test.each(['/orders', '/orders/3001'])('Viewer 開啟 %s 時顯示沒有權限，且不送出請求', async (path) => {
+  startTicketing('viewer')
+  let requests = 0
+  server.events.on('request:start', ({ request }) => {
+    if (request.url.includes('/orders')) requests += 1
+  })
+  renderApp(path)
+  expect(await screen.findByText('沒有權限執行此操作')).toBeInTheDocument()
+  expect(requests).toBe(0)
+  server.events.removeAllListeners()
 })

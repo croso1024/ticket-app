@@ -3,6 +3,7 @@ import {
   queryOptions,
   useMutation,
   useQueryClient,
+  type MutateOptions,
   type QueryClient,
 } from '@tanstack/react-query'
 
@@ -70,7 +71,10 @@ export function refreshOrders(queryClient: QueryClient): Promise<void> {
 function useOrderAction(action: (id: number) => Promise<Order>, id: number) {
   const queryClient = useQueryClient()
   const { queryKey } = orderQuery(id)
-  return useMutation({
+  // 同一筆訂單的付款與取消共用，避免同時送出
+  const mutationKey = [...ORDERS, 'action', id]
+  const mutation = useMutation({
+    mutationKey,
     mutationFn: () => action(id),
     onSuccess: async (order) => {
       // 進行中的查詢可能帶有操作之前的狀態
@@ -81,6 +85,13 @@ function useOrderAction(action: (id: number) => Promise<Order>, id: number) {
     // 失敗或沒有收到回應時，先取得最新的狀態，再由使用者決定是否重送
     onError: () => refreshOrders(queryClient),
   })
+  return {
+    ...mutation,
+    /** 已有操作進行中時忽略。快速連點時，按鈕還來不及停用。 */
+    run: (options?: MutateOptions<Order>) => {
+      if (queryClient.isMutating({ mutationKey }) === 0) mutation.mutate(undefined, options)
+    },
+  }
 }
 
 export const useStartPayment = (id: number) => useOrderAction(startPayment, id)

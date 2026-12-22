@@ -22,9 +22,11 @@
   text-decoration: none;
 }
 
+/* Ant Design 會改變連結在滑鼠移入時的顏色 */
 .item:hover,
 .item:focus-visible {
   border-color: #1d5fd1;
+  color: #14171f !important;
 }
 
 .item h2 {

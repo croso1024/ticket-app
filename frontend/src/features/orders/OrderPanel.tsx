@@ -1,5 +1,5 @@
 import { Button } from 'antd'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { hasCode } from '@/api/errors'
@@ -64,25 +64,15 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
       <ActionError error={payment.error ?? cancellation.error} order={order} />
       <div className={styles.actions}>
         {question && isAsking ? (
-          <div className={styles.ask}>
-            <strong>{question}</strong>
-            <div>
-              <Button
-                type="primary"
-                danger
-                loading={cancellation.isPending}
-                onClick={() => {
-                  payment.reset()
-                  cancellation.mutate(undefined, { onSettled: () => setIsAsking(false) })
-                }}
-              >
-                確定取消
-              </Button>
-              <Button disabled={isBusy} onClick={() => setIsAsking(false)}>
-                保留訂單
-              </Button>
-            </div>
-          </div>
+          <CancelConfirmation
+            question={question}
+            isPending={cancellation.isPending}
+            onConfirm={() => {
+              payment.reset()
+              cancellation.run({ onSettled: () => setIsAsking(false) })
+            }}
+            onDismiss={() => setIsAsking(false)}
+          />
         ) : (
           <>
             {canPay && (
@@ -93,7 +83,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
                 loading={payment.isPending}
                 onClick={() => {
                   cancellation.reset()
-                  payment.mutate()
+                  payment.run()
                 }}
               >
                 {scene === 'failed' ? '重新付款' : '付款'} {formatMoney(order.total)}
@@ -118,6 +108,41 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
         )}
       </div>
     </section>
+  )
+}
+
+/** 確認按鈕出現後多久才可按下。 */
+const CONFIRM_DELAY_MS = 600
+
+interface CancelConfirmationProps {
+  question: string
+  isPending: boolean
+  onConfirm: () => void
+  onDismiss: () => void
+}
+
+/**
+ * 取消前的確認。「確定取消」與原本的按鈕位置重疊，連點兩下會略過確認，
+ * 因此短暫延遲後才可按下。
+ */
+function CancelConfirmation({ question, isPending, onConfirm, onDismiss }: CancelConfirmationProps) {
+  const [isReady, setIsReady] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setIsReady(true), CONFIRM_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    <div className={styles.ask}>
+      <strong>{question}</strong>
+      <div>
+        <Button type="primary" danger disabled={!isReady} loading={isPending} onClick={onConfirm}>
+          確定取消
+        </Button>
+        <Button disabled={isPending} onClick={onDismiss}>
+          保留訂單
+        </Button>
+      </div>
+    </div>
   )
 }
 

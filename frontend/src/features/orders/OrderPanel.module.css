@@ -2,7 +2,6 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-sizing: border-box;
   min-height: 372px;
   padding: 26px 28px;
 }

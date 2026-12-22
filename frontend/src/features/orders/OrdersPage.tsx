@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Button, Empty, Tag } from 'antd'
+import { Button, Empty } from 'antd'
 import { Link } from 'react-router'
 
 import type { OrderContent } from '@/api/types'
@@ -17,14 +17,14 @@ const TAGS: Record<OrderScene, [color: string, text: string]> = {
   pending: ['blue', '等待付款'],
   failed: ['red', '付款失敗，可再試'],
   processing: ['blue', '付款處理中'],
-  confirming: ['default', '確認中'],
+  confirming: ['grey', '確認中'],
   paid: ['green', '已付款'],
   paid_ended: ['green', '已付款'],
   checking: ['orange', '確認付款結果中'],
   refunding: ['orange', '退款處理中'],
-  refunded: ['default', '已退款'],
-  expired: ['default', '已逾時'],
-  cancelled: ['default', '已取消'],
+  refunded: ['grey', '已退款'],
+  expired: ['grey', '已逾時'],
+  cancelled: ['grey', '已取消'],
 }
 
 export function OrdersPage() {
@@ -75,7 +75,7 @@ function OrderListItem({ order, offset }: { order: OrderContent; offset: number 
         </span>
       </span>
       <span className={`${styles.side} ${ui.number}`}>
-        <Tag color={color}>{text}</Tag>
+        <span className={`${styles.tag} ${styles[color]}`}>{text}</span>
         <strong>{formatMoney(order.total)}</strong>
         {(scene === 'pending' || scene === 'failed') && (
           <span className={ui.small}>

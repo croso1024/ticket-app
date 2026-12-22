@@ -57,6 +57,15 @@ function simulateOtherBuyers(): void {
   }, 200)
 }
 
+/** 避免將模擬的結果誤認為已經串接。 */
+function showBadge(setting: string): void {
+  const badge = document.createElement('div')
+  badge.textContent = `模擬資料：${setting}`
+  badge.style.cssText =
+    'position:fixed;left:12px;bottom:12px;z-index:9999;padding:4px 10px;border-radius:4px;background:#9A5200;color:#fff;pointer-events:none'
+  document.body.append(badge)
+}
+
 /** 各領域的 mock。後端完成後，由 VITE_MOCK 移除對應的名稱即可改用真正的 API。 */
 const DOMAINS: Record<string, () => AnyHandler[]> = {
   events: () => eventHandlers(mock, currentUser),
@@ -78,5 +87,6 @@ export async function startMocking(setting: string): Promise<void> {
     }
     return create()
   })
+  showBadge(setting)
   await setupWorker(...handlers).start({ onUnhandledFrame: 'bypass' })
 }

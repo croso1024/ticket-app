@@ -143,8 +143,8 @@
 }
 
 .connection::before {
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
   border: 1.6px solid currentcolor;
   border-radius: 50%;
   content: '';

@@ -3,6 +3,7 @@ import { Navigate, type RouteObject } from 'react-router'
 import { ApiError } from '@/api/errors'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
+import { RequireBuyer } from '@/features/auth/RequireBuyer'
 import { RequireLogin } from '@/features/auth/RequireLogin'
 import { EventPage } from '@/features/events/EventPage'
 import { EventsPage } from '@/features/events/EventsPage'
@@ -31,8 +32,13 @@ export const routes: RouteObject[] = [
               { path: '/', element: <Navigate to="/events" replace /> },
               { path: '/events', element: <EventsPage /> },
               { path: '/events/:eventId', element: <EventPage /> },
-              { path: '/orders', element: <OrdersPage /> },
-              { path: '/orders/:orderId', element: <OrderPage /> },
+              {
+                element: <RequireBuyer />,
+                children: [
+                  { path: '/orders', element: <OrdersPage /> },
+                  { path: '/orders/:orderId', element: <OrderPage /> },
+                ],
+              },
               { path: '*', element: <PageError error={new ApiError('not_found')} /> },
             ],
           },

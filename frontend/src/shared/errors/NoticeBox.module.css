@@ -22,6 +22,7 @@
 }
 
 .box a,
+.box a:hover,
 .box button {
   align-self: flex-start;
   padding: 6px 0 2px;

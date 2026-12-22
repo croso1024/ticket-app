@@ -31,3 +31,4 @@
 | 16 | `backend/app/modules/events/router.py` 的 `publish_event` | 重送已發布的活動時，沒有發布任何內容，卻仍記錄 `event_published` | review PR #2 時重送 3 次，查詢日誌得到 3 筆 | `publish_event` 一併回傳這次是否真的發布，只在發布時記錄 | `fb84af2` |
 | 17 | `frontend/vite.config.ts` 的 MSW 套件 | 註解寫著「正式建置不包含 mock 的 worker script」，實際上此套件在建置時也會輸出 `mockServiceWorker.js`。正式環境若提供此檔案，等於公開一個可攔截所有請求的 script | 建置 Gateway 後列出容器內的檔案 | 只在開發伺服器啟用此套件，並測試 Gateway 對此路徑回覆 404 | 提交前修正 |
 | 18 | `frontend/src/features/orders/queries.ts` 的查詢間隔 | 訂單倒數歸零後應重新取得訂單，實際上從未送出請求，畫面會一直停在「確認中」。查詢間隔只在執行查詢的元件重新繪製時才會再計算，而每秒重新繪製的只有內層的面板 | 以真正的元件測試倒數歸零的流程，等待「訂單已逾時」時失敗 | 等待付款時，直接將下次查詢安排在期限到達的時間點，不依賴畫面重新繪製 | 提交前修正 |
+| 19 | `frontend/src/features/orders/OrderPanel.tsx` 的取消確認 | 按下「取消並退款」後，「確定取消」出現在完全相同的位置。連點兩下就會略過確認，直接取消已付款的訂單。元件測試只依按鈕名稱操作，看不出位置重疊 | sub-agent 以真正的瀏覽器操作時連點兩下，重現 2 次 | 確認按鈕延遲 0.6 秒後才可按下，並新增連點的測試。同時處理快速連點付款會送出兩次請求的問題 | 首次提交於 `f49cf4b`，隨後修正 |

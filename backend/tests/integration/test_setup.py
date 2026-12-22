@@ -1,5 +1,8 @@
 """資料表與金流服務的資料庫帳號。"""
 
+import asyncio
+from urllib.parse import urlsplit
+
 import asyncpg
 import pytest
 
@@ -20,6 +23,12 @@ INSERT_LOG = """
     INSERT INTO service_logs (logged_at, service, instance_id, level, event)
     VALUES (now(), 'payment', 'x', 'info', 'test')
 """
+
+
+def migration_database(database_url: str) -> str:
+    """名稱取自目前的測試資料庫，同時執行多份測試時才不會互相干擾。"""
+    name = urlsplit(database_url).path.strip("/")
+    return with_database(database_url, f"migration_{name}")
 
 
 async def connect_as_log_role(database_url: str) -> asyncpg.Connection:
@@ -85,7 +94,7 @@ async def test_setup_can_be_repeated_and_updates_password(database_url):
 
 
 async def test_every_migration_can_be_reverted(database_url):
-    url = with_database(database_url, "ticket_app_migration_test")
+    url = migration_database(database_url)
     await recreate_database(url)
     db = Database(url, application_name="tests", pool_size=1)
     try:
@@ -98,6 +107,27 @@ async def test_every_migration_can_be_reverted(database_url):
             await upgrade_schema(connection)
     finally:
         await db.close()
+
+
+async def test_simultaneous_setups_do_not_conflict(database_url):
+    """兩個初始化程序同時對空的資料庫執行 migration，後者必須等待，而不是重複建立資料表。"""
+    url = migration_database(database_url)
+    await recreate_database(url)
+    databases = [Database(url, application_name="tests", pool_size=1) for _ in range(2)]
+
+    async def upgrade(db: Database) -> None:
+        async with db.transaction() as connection:
+            await upgrade_schema(connection)
+
+    try:
+        async with databases[0].transaction() as connection:
+            await downgrade_schema(connection, "base")
+        # 先建立連線，兩者才會真的同時開始
+        await asyncio.gather(*(db.ping() for db in databases))
+        await asyncio.gather(*(upgrade(db) for db in databases))
+    finally:
+        for db in databases:
+            await db.close()
 
 
 async def test_test_accounts_are_created_once(database_url, sql):

@@ -33,13 +33,21 @@ class PauseGate:
 
     def __init__(self, limit: int | None) -> None:
         self._remaining = limit
+        self._arrivals = 0
         self._arrived = asyncio.Event()
         self._released = asyncio.Event()
 
-    async def reached(self, timeout: float = 10.0) -> None:  # noqa: ASYNC109 - 測試用的上限
-        """等到有 task 停在檢查點。"""
+    async def reached(
+        self,
+        count: int = 1,
+        *,
+        timeout: float = 10.0,  # noqa: ASYNC109 - 測試用的上限
+    ) -> None:
+        """等到有 `count` 個 task 停在檢查點。"""
         async with asyncio.timeout(timeout):
-            await self._arrived.wait()
+            while self._arrivals < count:
+                self._arrived.clear()
+                await self._arrived.wait()
 
     def release(self) -> None:
         self._released.set()
@@ -49,6 +57,7 @@ class PauseGate:
             if self._remaining == 0:
                 return
             self._remaining -= 1
+        self._arrivals += 1
         self._arrived.set()
         await self._released.wait()
 

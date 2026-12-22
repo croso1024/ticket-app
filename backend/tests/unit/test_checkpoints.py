@@ -41,6 +41,18 @@ async def test_only_the_first_arrivals_are_stopped():
         await first
 
 
+async def test_can_wait_for_several_arrivals():
+    with pause_at(POINT, limit=2) as gate:
+        first = asyncio.create_task(checkpoint(POINT))
+        await gate.reached()
+        with pytest.raises(TimeoutError):
+            await gate.reached(2, timeout=0.01)
+        second = asyncio.create_task(checkpoint(POINT))
+        await gate.reached(2)
+        gate.release()
+        await asyncio.gather(first, second)
+
+
 async def test_leaving_the_block_releases_stopped_tasks():
     with pause_at(POINT) as gate:
         task = asyncio.create_task(checkpoint(POINT))

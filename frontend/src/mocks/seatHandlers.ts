@@ -58,7 +58,12 @@ export class SeatStreamMock {
         this.clients.add(entry)
         const heartbeat = setInterval(
           () =>
-            entry.send({ type: 'heartbeat', seq: mock.currentSeq(eventId), delayed: this.isDelayed }),
+            entry.send({
+              type: 'heartbeat',
+              seq: mock.currentSeq(eventId),
+              delayed: this.isDelayed,
+              sent_at: new Date().toISOString(),
+            }),
           HEARTBEAT_MS,
         )
         client.addEventListener('close', () => {

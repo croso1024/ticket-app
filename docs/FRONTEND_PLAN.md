@@ -86,9 +86,10 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 
 - **權限**：`canManageEvent` 與 `canExportReports`，位於 `features/auth/session.ts`。
 - **Admin 的頁面**：放在 `routes.tsx` 的 `RequireAdmin` 之下，並以 `isAdmin` 決定是否顯示導覽連結。`nginx.conf` 已包含 `/admin`；新增其他第一層路徑時必須同步修改，由 `routes.test.ts` 檢查。
-- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`。
-- **`request`**：內容為 `FormData` 時以 multipart 傳送，並以 `timeoutMs` 放寬時間。下載使用一般的連結（U24）。
-- **mock**：`VITE_MOCK` 新增 `monitoring` 與 `admin`。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態。
+- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`，無法復原的操作使用 `shared/ConfirmModal.tsx`。
+- **`request`**：內容為 `FormData` 時以 multipart 傳送，並以 `timeoutMs` 放寬時間。需要以 200 與 202 分辨既有與新的 job 時，使用 `requestWithStatus`。
+- **下載**：`shared/download.ts` 的 `startDownload`，可在非同步的檢查之後呼叫（U24）。
+- **mock**：`VITE_MOCK` 新增 `monitoring`、`admin` 與 `reports`。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態，以 `mockReports.jobs` 修改匯出的內容。
 - 使用者與日誌若之後有設計稿，只需調整外觀，行為的測試可以保留。
 
 只以 mock 驗證的項目一律標示「已實作，未串接」，不可寫成完成。

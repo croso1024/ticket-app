@@ -13,6 +13,12 @@
   gap: 8px 20px;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .badge {
   padding: 4px 10px;
   border-radius: 4px;

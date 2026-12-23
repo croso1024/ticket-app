@@ -13,6 +13,7 @@ import { EventPage } from '@/features/events/EventPage'
 import { EventsPage } from '@/features/events/EventsPage'
 import { OrderPage } from '@/features/orders/OrderPage'
 import { OrdersPage } from '@/features/orders/OrdersPage'
+import { ReportsPage } from '@/features/reports/ReportsPage'
 import { PageError, PageLoading } from '@/shared/PageState'
 
 import { Layout } from './Layout'
@@ -39,6 +40,7 @@ export const routes: RouteObject[] = [
               { path: '/', element: <Navigate to="/events" replace /> },
               { path: '/events', element: <EventsPage /> },
               { path: '/events/:eventId', element: <EventPage /> },
+              { path: '/events/:eventId/reports', element: <ReportsPage /> },
               {
                 element: <RequireBuyer />,
                 children: [

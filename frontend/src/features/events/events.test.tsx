@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 
+import { MOCK_USERS } from '@/mocks/auth'
 import { api, errorResponse } from '@/mocks/http'
 import { regularZone, type TicketingMock } from '@/mocks/ticketing'
 import { renderApp } from '@/test/renderApp'
@@ -68,10 +69,11 @@ test('載入失敗時可再試一次', async () => {
   expect(await screen.findByRole('link', { name: /冬日星光演唱會/ })).toBeInTheDocument()
 })
 
-test('只有 Admin 看得到提前結束售票', async () => {
-  startTicketing('user')
-  renderApp('/events/1')
-  await screen.findByText('販售中')
+test.each(['viewer', 'user'] as const)('%s 可匯出報表時，仍看不到提前結束售票', async (role) => {
+  const { mock } = startTicketing(role)
+  mock.addEvent({ id: 2, created_by: MOCK_USERS.user.id }, ZONES)
+  renderApp('/events/2')
+  await screen.findByRole('button', { name: '報表' })
   expect(screen.queryByRole('button', { name: '提前結束售票' })).not.toBeInTheDocument()
 })
 

@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { App } from 'antd'
+import { App, Button } from 'antd'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { ApiError, hasCode } from '@/api/errors'
 import type { SeatSelection } from '@/api/orders'
 import type { Event, SaleStatus } from '@/api/types'
-import { canBuy, isAdmin, useUser } from '@/features/auth/session'
+import { canBuy, canExportReports, isAdmin, useUser } from '@/features/auth/session'
 import { activeOrdersQuery } from '@/features/orders/queries'
 import { useOrderPlacement } from '@/features/orders/useOrderPlacement'
 import { ownSeats } from '@/features/seats/seatLook'
@@ -107,7 +107,12 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
         <div className={styles.state}>
           <SaleState event={event} phase={phase} soldOut={soldOut} />
           {!seats.layoutError && <ConnectionState status={seats.status} />}
-          {isAdmin(user) && <EndSaleButton event={event} phase={phase} />}
+          {canExportReports(user, event) && (
+            <div className={styles.actions}>
+              <Button onClick={() => void navigate(`/events/${event.id}/reports`)}>報表</Button>
+              {isAdmin(user) && <EndSaleButton event={event} phase={phase} />}
+            </div>
+          )}
         </div>
       </div>
       <ZoneCards zones={event.zones} selected={zone} counts={counts} onSelect={setZoneCode} />

@@ -162,3 +162,20 @@ export interface LogEntry {
   /** 欄位依 `event` 而異。 */
   payload: Record<string, unknown>
 }
+
+export interface ExportJob {
+  id: number
+  event_id: number
+  timezone: string
+  status: 'pending' | 'running' | 'succeeded' | 'failed'
+  /** 開始執行前為 null。 */
+  total_rows: number | null
+  /** 已寫入的訂單數。其他 worker 接手時從頭開始，因此可能變小。 */
+  processed_rows: number
+  failure_reason: 'internal_error' | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  /** 完成前為 null。 */
+  expires_at: string | null
+}

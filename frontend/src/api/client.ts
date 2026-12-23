@@ -17,11 +17,18 @@ export interface RequestOptions {
   timeoutMs?: number
 }
 
-export async function request<T>(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
+export async function request<T>(method: Method, path: string, options?: RequestOptions): Promise<T> {
+  return (await requestWithStatus<T>(method, path, options)).data
+}
+
+/** 成功的狀態碼帶有意義時使用，例如以 200 與 202 分辨既有與新的 job。 */
+export async function requestWithStatus<T>(
+  method: Method,
   path: string,
   { body, query, headers, signal, timeoutMs = REQUEST_TIMEOUT_MS }: RequestOptions = {},
-): Promise<T> {
+): Promise<{ status: number; data: T }> {
   const timeout = AbortSignal.timeout(timeoutMs)
   // multipart 的 Content-Type 含有分隔字串，必須由瀏覽器產生
   const isJson = body !== undefined && !(body instanceof FormData)
@@ -41,9 +48,10 @@ export async function request<T>(
     throw new ApiError(timeout.aborted ? TIMEOUT : NETWORK_ERROR, { cause })
   }
   if (!response.ok) throw parseError(response, text)
-  if (response.status === 204) return undefined as T
+  const { status } = response
+  if (status === 204) return { status, data: undefined as T }
   try {
-    return JSON.parse(text) as T
+    return { status, data: JSON.parse(text) as T }
   } catch (cause) {
     throw new ApiError('internal_error', { requestId: requestIdOf(response), cause })
   }

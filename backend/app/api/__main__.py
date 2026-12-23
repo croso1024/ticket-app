@@ -2,6 +2,7 @@
 
 import os
 import sys
+from typing import Any
 
 import uvicorn
 
@@ -10,6 +11,23 @@ from app.core.config import ApiSettings, ConfigError
 
 HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
+
+# 測試也使用同一份設定
+SERVER_OPTIONS: dict[str, Any] = {
+    # 存取日誌由 RequestContextMiddleware 輸出，套件的日誌由 capture_library_logs 轉換
+    "log_config": None,
+    "access_log": False,
+    "server_header": False,
+    # 必須比 Gateway 保留閒置連線的時間（30 秒）長，否則 Nginx 可能重用剛被關閉的連線而回覆 502
+    "timeout_keep_alive": 65,
+    "timeout_graceful_shutdown": 5,
+    # 明確指定：預設值曾隨版本改變，而慢速客戶端的處理依賴送出時會等待緩衝
+    "ws": "websockets-sansio",
+    # 壓縮以連線為單位，同一則訊息要對每個客戶端各壓縮一次，會占用 API 的 CPU
+    "ws_per_message_deflate": False,
+    # 客戶端不需傳送任何內容
+    "ws_max_size": 4096,
+}
 
 
 def main() -> int:
@@ -26,13 +44,7 @@ def main() -> int:
         host=HOST,
         # 只有測試會改變 port，讓多個子程序同時執行
         port=int(os.environ.get("API_PORT", DEFAULT_PORT)),
-        # 存取日誌由 RequestContextMiddleware 輸出，套件的日誌由 capture_library_logs 轉換
-        log_config=None,
-        access_log=False,
-        server_header=False,
-        # 必須比 Gateway 保留閒置連線的時間（30 秒）長，否則 Nginx 可能重用剛被關閉的連線而回覆 502
-        timeout_keep_alive=65,
-        timeout_graceful_shutdown=5,
+        **SERVER_OPTIONS,
     )
     return 0
 

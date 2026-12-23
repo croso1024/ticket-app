@@ -7,22 +7,25 @@
     async def create_event(user: CurrentUserDep, ...): ...
 
 - `@requires(...)`：需要登入，且角色必須是其中之一。
-- `@requires_login`：需要登入，不限角色。
+- `@requires_login`：需要登入，不限角色。WebSocket 只能使用這一種。
 - `@public(原因)`：不需登入。必須同時列入 docs/API.md「不需登入的端點」。
 
 沒有宣告的端點在啟動時就會失敗。這裡只檢查登入與角色（docs/API.md「授權的判斷順序」第 2、3 項）；
 草稿、建立者與訂單本人等物件層級的規則由各模組負責。
 """
 
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
 from dataclasses import dataclass
+from functools import wraps
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
-from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi import APIRouter, Depends, FastAPI, Request, Response, WebSocket
+from fastapi.params import Depends as DependsParameter
+from fastapi.routing import APIRoute, APIWebSocketRoute, iter_route_contexts
 from starlette.requests import HTTPConnection
 from starlette.routing import BaseRoute
 
+from app.api.websocket import close_with_error
 from app.core.context import current_context
 from app.core.errors import AppError, ErrorCode
 from app.modules.auth.roles import Role
@@ -31,7 +34,11 @@ from app.runtime import Runtime
 
 SESSION_COOKIE = "session"
 
+# 列舉路由時，代表即時連線的「方法」，與 docs/API.md 的寫法相同
+WEBSOCKET_METHOD = "WS"
+
 _ACCESS_ATTRIBUTE = "__access__"
+_SECURED_ATTRIBUTE = "__secured__"
 
 # 只在函式上加註宣告，不改變函式本身
 Decorator = Callable[[Callable[..., Any]], Callable[..., Any]]
@@ -96,9 +103,52 @@ class SecuredRoute(APIRoute):
         return authorized_handler
 
 
+class SecuredRouter(APIRouter):
+    """讓 WebSocket 也在執行端點之前檢查授權。
+
+    FastAPI 的 `route_class` 只用於 HTTP，且 include_router 會以端點的函式重新建立路由，
+    自訂的 WebSocket 路由類別會因此默默失效。所以將檢查包在端點的函式外，無論如何重建都會執行。
+    """
+
+    def add_api_websocket_route(
+        self,
+        path: str,
+        endpoint: Callable[..., Any],
+        name: str | None = None,
+        *,
+        dependencies: Sequence[DependsParameter] | None = None,
+    ) -> None:
+        secured = _secure_websocket(path, endpoint)
+        super().add_api_websocket_route(path, secured, name, dependencies=dependencies)
+
+
+def _secure_websocket(
+    path: str, endpoint: Callable[[WebSocket], Awaitable[None]]
+) -> Callable[[WebSocket], Awaitable[None]]:
+    access = declared_access(endpoint)
+    if access is None:
+        raise RuntimeError(
+            f"{path} 沒有宣告授權規則，請在路由的 decorator 下方加上 @requires_login"
+        )
+    if access.roles != frozenset(Role):
+        raise RuntimeError(f"{path} 為 WebSocket，只支援 @requires_login")
+
+    @wraps(endpoint)
+    async def secured(websocket: WebSocket) -> None:
+        # 端點丟出的 AppError 也在此轉為關閉代碼：錯誤處理器的回應格式只適用於 HTTP
+        try:
+            await authorize(websocket, access)
+            await endpoint(websocket)
+        except AppError as error:
+            await close_with_error(websocket, error.code)
+
+    setattr(secured, _SECURED_ATTRIBUTE, True)
+    return secured
+
+
 def create_router(**options: Any) -> APIRouter:
     """所有端點都必須使用以此建立的 router。"""
-    return APIRouter(route_class=SecuredRoute, **options)
+    return SecuredRouter(route_class=SecuredRoute, **options)
 
 
 async def authorize(connection: HTTPConnection, access: Access) -> User | None:
@@ -141,20 +191,27 @@ def registered_routes(app: FastAPI) -> Iterator[RegisteredRoute]:
     `app.routes` 只有最外層，被加入的 router 是其中的一項，因此不可直接走訪。
     """
     for context in iter_route_contexts(app.routes):
+        is_websocket = isinstance(context.original_route, APIWebSocketRoute)
         yield RegisteredRoute(
             path=context.path or "",
-            methods=frozenset(context.methods or ()),
+            methods=frozenset({WEBSOCKET_METHOD} if is_websocket else context.methods or ()),
             route=context.original_route,
             access=declared_access(context.endpoint),
         )
 
 
 def ensure_routes_are_secured(app: FastAPI) -> None:
-    """沒有使用 SecuredRoute 的路由即使有宣告也不會執行檢查，因此拒絕啟動。"""
+    """不是由 create_router() 建立的路由即使有宣告也不會執行檢查，因此拒絕啟動。"""
     # 以 frontend() 提供的靜態檔案不在 app.routes 內，也沒有公開的列舉方式。
     # 升級 FastAPI 後若名稱改變，會在啟動與測試時失敗，不會默默略過
     if next(app.router._iter_low_priority_routes(), None) is not None:
         raise RuntimeError("不可使用 frontend()，靜態檔案由 Gateway 提供")
     for registered in registered_routes(app):
-        if not isinstance(registered.route, SecuredRoute):
+        if not _is_secured(registered.route):
             raise RuntimeError(f"{registered.path} 必須使用 create_router() 建立的 router")
+
+
+def _is_secured(route: BaseRoute) -> bool:
+    if isinstance(route, APIWebSocketRoute):
+        return getattr(route.endpoint, _SECURED_ATTRIBUTE, False)
+    return isinstance(route, SecuredRoute)

@@ -1,17 +1,22 @@
-"""座位配置與座位狀態的端點。"""
+"""座位配置、座位狀態與即時連線的端點。"""
 
 from typing import Annotated
 
-from fastapi import Depends, Header, Request, Response
+from fastapi import Depends, Header, Request, Response, WebSocket
+from pydantic import TypeAdapter, ValidationError
 
-from app.api.authorization import CurrentUserDep, create_router, requires_login
+from app.api.authorization import SESSION_COOKIE, CurrentUserDep, create_router, requires_login
 from app.api.dependencies import RuntimeDep
 from app.api.responses import documented_errors
 from app.api.schemas import ResourceId
-from app.core.errors import ErrorCode
+from app.core.errors import AppError, ErrorCode
+from app.modules.auth.service import hash_token
 from app.modules.events.service import get_event
+from app.modules.realtime.hub import SeatEventHub
 from app.modules.realtime.models import SeatLayout, SeatSnapshot
 from app.modules.realtime.seat_maps import CompressedJson, SeatMaps
+from app.modules.realtime.stream import relay
+from app.runtime import Runtime
 
 router = create_router(prefix="/events/{event_id}/seats", tags=["座位"])
 
@@ -71,6 +76,31 @@ async def get_seat_status(
     """所有座位目前的狀態，以及對應的事件序號 `seq`。必須先建立即時連線再取得，才不會漏掉事件。"""
     await get_event(runtime.db, user, event_id)
     return _json_response(request, await seat_maps.get_status(event_id))
+
+
+@router.websocket("/stream")
+@requires_login
+async def stream_seats(websocket: WebSocket) -> None:
+    """即時座位事件。訊息格式與客戶端規則見 DESIGN.md「即時座位圖」。"""
+    runtime: Runtime = websocket.app.state.runtime
+    hub: SeatEventHub = websocket.app.state.seat_event_hub
+    event = await get_event(runtime.db, websocket.state.user, _event_id(websocket))
+    # 授權檢查已確認 cookie 存在
+    token_hash = hash_token(websocket.cookies[SESSION_COOKIE])
+    async with hub.subscribe(event.id, token_hash) as subscription:
+        await websocket.accept()
+        await relay(websocket, subscription, runtime.logs)
+
+
+def _event_id(websocket: WebSocket) -> int:
+    """自行解析而不使用 FastAPI 的參數：後者格式錯誤時會直接拒絕握手，前端無法得知原因。"""
+    try:
+        return _RESOURCE_ID.validate_python(websocket.path_params["event_id"])
+    except ValidationError:
+        raise AppError(ErrorCode.NOT_FOUND) from None
+
+
+_RESOURCE_ID = TypeAdapter(ResourceId)
 
 
 def _json_response(

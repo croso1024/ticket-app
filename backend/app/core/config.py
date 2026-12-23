@@ -101,3 +101,14 @@ class ApiSettings(Settings):
 
     # 金流回呼的簽章金鑰，必須與金流服務相同
     payment_callback_secret: SecretStr
+
+    # 多久讀取並推送一次新的座位事件
+    seat_push_interval_seconds: Annotated[float, Field(gt=0, le=5)] = 0.2
+    # 前端超過 15 秒沒有收到訊息就會重連（R6），因此上限為 10 秒
+    seat_heartbeat_interval_seconds: Annotated[float, Field(gt=0, le=10)] = 5.0
+    # 座位事件等待編號超過多久，視為座位狀態延遲（R5）
+    seat_delay_threshold_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0
+    # 每場活動保留的訊息數，落後更多的客戶端須重新取得座位狀態（R3）
+    seat_backlog_messages: Annotated[int, Field(ge=1, le=1000)] = 25
+    # 多久確認一次即時連線的憑證（A4）
+    session_check_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0

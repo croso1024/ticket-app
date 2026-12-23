@@ -5,12 +5,14 @@ import re
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.responses import error_response
+from app.api.websocket import CloseCode
 from app.core.context import RequestContext, bind_context
 from app.core.database import describe_unavailable, is_database_unavailable
 from app.core.errors import ErrorCode
@@ -49,7 +51,48 @@ class RequestContextMiddleware:
             if scope["type"] == "http":
                 await self._handle_http(scope, receive, send, context)
             else:
-                await self._app(scope, receive, send)
+                await self._handle_websocket(scope, receive, send, context)
+
+    async def _handle_websocket(
+        self, scope: Scope, receive: Receive, send: Send, context: RequestContext
+    ) -> None:
+        """於連線結束時記錄一筆日誌。`close_code` 為先關閉的一方所用的代碼。"""
+        logs = self._get_logs()
+        started = time.perf_counter()
+        is_accepted = False
+        close_code: int | None = None
+
+        async def observe_receive() -> Message:
+            nonlocal close_code
+            message = await receive()
+            if message["type"] == "websocket.disconnect" and close_code is None:
+                close_code = message.get("code")
+            return message
+
+        async def observe_send(message: Message) -> None:
+            nonlocal is_accepted, close_code
+            if message["type"] == "websocket.accept":
+                is_accepted = True
+            elif message["type"] == "websocket.close" and close_code is None:
+                close_code = message.get("code")
+            await send(message)
+
+        try:
+            await self._app(scope, observe_receive, observe_send)
+        except Exception as error:
+            self._log_unhandled(logs, error)
+            # 對方可能已經離開。前端收到此代碼會自動重連
+            with suppress(Exception):
+                await observe_send({"type": "websocket.close", "code": CloseCode.INTERNAL_ERROR})
+        finally:
+            logs.info(
+                "websocket_closed",
+                path=scope["path"],
+                accepted=is_accepted,
+                close_code=close_code,
+                user_id=context.user_id,
+                duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            )
 
     async def _handle_http(
         self, scope: Scope, receive: Receive, send: Send, context: RequestContext

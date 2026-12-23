@@ -76,7 +76,9 @@ export function EditUserModal({ user, onClose }: { user: ManagedUser; onClose: (
         {updateUser.error ? (
           <ErrorNotice error={updateUser.error} />
         ) : (
-          hasChanges && (
+          // 已停用的使用者原本就無法登入，修改後不會有變化
+          hasChanges &&
+          user.is_active && (
             <NoticeBox
               notice={
                 isDisabling

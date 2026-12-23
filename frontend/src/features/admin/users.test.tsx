@@ -111,6 +111,16 @@ test('停用帳號時，按鈕明確寫出動作', async () => {
   server.events.removeAllListeners()
 })
 
+test('重新啟用帳號時，不提醒會立即登出', async () => {
+  const { mock } = startAdmin()
+  Object.assign(mock.users[1] ?? {}, { is_active: false })
+  const { user } = renderApp('/admin/users')
+  const dialog = await openEdit(user, 'user@example.com')
+  await user.click(dialog.getByRole('radio', { name: '啟用' }))
+  expect(dialog.getByRole('button', { name: '儲存' })).toBeEnabled()
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 test('修改失敗時保留視窗並說明原因，列表更新為最新的內容', async () => {
   const { mock } = startAdmin()
   server.use(

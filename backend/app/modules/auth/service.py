@@ -6,6 +6,7 @@
 
 import hashlib
 import secrets
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from sqlalchemy import Row, text
@@ -94,7 +95,7 @@ async def create_session(connection: AsyncConnection, user_id: int, *, ttl_hours
             INSERT INTO sessions (token_hash, user_id, expires_at)
             VALUES (:token_hash, :user_id, now() + make_interval(hours => :ttl_hours))
         """),
-        {"token_hash": _hash_token(token), "user_id": user_id, "ttl_hours": ttl_hours},
+        {"token_hash": hash_token(token), "user_id": user_id, "ttl_hours": ttl_hours},
     )
     return token
 
@@ -104,7 +105,7 @@ async def log_out(db: Database, token: str) -> None:
     async with db.autocommit() as connection:
         await connection.execute(
             text("DELETE FROM sessions WHERE token_hash = :token_hash"),
-            {"token_hash": _hash_token(token)},
+            {"token_hash": hash_token(token)},
         )
 
 
@@ -120,10 +121,30 @@ async def find_user_by_token(db: Database, token: str) -> User | None:
                   AND sessions.expires_at > now()
                   AND users.is_active
             """),
-            {"token_hash": _hash_token(token)},
+            {"token_hash": hash_token(token)},
         )
         row = result.one_or_none()
     return _user(row) if row is not None else None
+
+
+async def find_valid_token_hashes(db: Database, token_hashes: Collection[bytes]) -> set[bytes]:
+    """以一個查詢確認多個憑證，回傳仍有效的部分。條件與 `find_user_by_token` 相同。
+
+    供即時連線使用：建立後不會再經過授權檢查，須定期確認（A4）。
+    """
+    async with db.autocommit() as connection:
+        result = await connection.scalars(
+            text("""
+                SELECT sessions.token_hash
+                FROM sessions
+                JOIN users ON users.id = sessions.user_id
+                WHERE sessions.token_hash = ANY(CAST(:token_hashes AS bytea[]))
+                  AND sessions.expires_at > now()
+                  AND users.is_active
+            """),
+            {"token_hashes": list(token_hashes)},
+        )
+        return set(result)
 
 
 async def set_role(connection: AsyncConnection, user_id: int, role: Role) -> None:
@@ -156,7 +177,7 @@ async def _delete_all_sessions(connection: AsyncConnection, user_id: int) -> Non
     await connection.execute(text("DELETE FROM sessions WHERE user_id = :id"), {"id": user_id})
 
 
-def _hash_token(token: str) -> bytes:
+def hash_token(token: str) -> bytes:
     # token 本身就是 256 位元的隨機值，無法列舉，因此不需要 salt 或緩慢的雜湊
     return hashlib.sha256(token.encode("utf-8", "replace")).digest()
 

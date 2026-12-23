@@ -109,6 +109,23 @@ CHECKS = {
            OR event.versions <> event.count
            OR (event.last_version, event.last_status) <> (seats.version, seats.status)
     """,
+    # 客戶端以序號連續判斷有沒有漏掉事件。尚未編號的事件不算
+    "座位事件的序號不連續": """
+        SELECT event_id, count(seq) AS numbered, min(seq) AS first, max(seq) AS last
+        FROM seat_events WHERE seq IS NOT NULL
+        GROUP BY event_id HAVING min(seq) <> 1 OR max(seq) <> count(seq)
+    """,
+    "同一座位的事件，序號與變更的順序不同": """
+        SELECT seat_id, seq, seat_version, previous_version FROM (
+            -- 尚未編號的事件排在最後
+            SELECT seat_id, seq, seat_version,
+                   lag(seat_version) OVER (
+                       PARTITION BY seat_id ORDER BY seq NULLS LAST, id
+                   ) AS previous_version
+            FROM seat_events
+        ) AS ordered
+        WHERE seat_version <> previous_version + 1
+    """,
 }
 
 
@@ -126,13 +143,15 @@ async def find_inconsistencies(connection: AsyncConnection) -> dict[str, list[di
     return problems
 
 
-# 逾時釋放、付款查詢與退款都完成後，以下皆為 0。未到期的訂單也算，因此預設的 5 分鐘鎖位須等待較久
+# 逾時釋放、付款查詢、退款與事件編號都完成後，以下皆為 0。
+# 未到期的訂單也算，因此預設的 5 分鐘鎖位須等待較久
 _UNFINISHED = """
     SELECT
         (SELECT count(*) FROM orders
          WHERE status IN ('pending_payment', 'payment_processing')) AS orders,
         (SELECT count(*) FROM payments
-         WHERE status IN ('processing', 'refund_pending')) AS payments
+         WHERE status IN ('processing', 'refund_pending')) AS payments,
+        (SELECT count(*) FROM seat_events WHERE seq IS NULL) AS seat_events
 """
 
 # 只列出筆數，供確認檢查的對象不是空的
@@ -145,7 +164,7 @@ _TOTALS = """
 
 
 async def _wait_until_finished(db: Database, wait_seconds: float) -> dict[str, int]:
-    """等到沒有進行中的訂單與付款，或超過時間。回傳最後仍未結束的筆數。"""
+    """等到沒有進行中的訂單、付款與未編號的事件，或超過時間。回傳最後仍未結束的筆數。"""
     deadline = time.monotonic() + wait_seconds
     while True:
         async with db.autocommit() as connection:
@@ -190,7 +209,7 @@ def main() -> int:
         "--wait",
         type=float,
         metavar="SECONDS",
-        help="先等待進行中的訂單、付款與退款結束，超過時間仍未結束視為不通過",
+        help="先等待進行中的訂單、付款、退款與事件編號結束，超過時間仍未結束視為不通過",
     )
     result = asyncio.run(run(parser.parse_args()))
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

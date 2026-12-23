@@ -60,7 +60,7 @@ async def test_unfinished_work_fails_only_when_waiting(order, sql, database_url)
     await let_hold_expire(sql, order)
     code, result = check_consistency(database_url, "--wait", "0")
     assert (code, result["problems"]) == (1, {})
-    assert result["unfinished"] == {"orders": 1, "payments": 0}
+    assert result["unfinished"] == {"orders": 1, "payments": 0, "seat_events": 2}
     assert check_consistency(database_url)[0] == 0
 
 

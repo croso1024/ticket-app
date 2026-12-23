@@ -1,5 +1,6 @@
 """資料庫連線池與 transaction。"""
 
+import asyncio
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
@@ -86,6 +87,20 @@ class Database:
 
     async def close(self) -> None:
         await self._engine.dispose()
+
+
+@asynccontextmanager
+async def query_deadline(seconds: float) -> AsyncIterator[None]:
+    """超過時間仍未完成時，視為資料庫無法使用。
+
+    網路中斷而連線沒有關閉時，查詢會一直等待。其他人也在等待同一個結果或同一條連線的查詢必須使用，
+    否則一次中斷會讓所有人停住，資料庫恢復後也不會好。
+    """
+    try:
+        async with asyncio.timeout(seconds):
+            yield
+    except TimeoutError as error:
+        raise DatabaseUnavailableError(type(error).__name__) from error
 
 
 def _discard_closed_connection(dbapi_connection, _record, _proxy) -> None:

@@ -26,6 +26,10 @@ class Checkpoint(StrEnum):
     EVENT_CREATED = "events.create.committed"
     # 發布時已鎖定活動，尚未檢查狀態
     EVENT_PUBLISH_LOCKED = "events.publish.locked"
+    # 修改活動時已鎖定活動，尚未檢查狀態與 version
+    EVENT_UPDATE_LOCKED = "events.update.locked"
+    # 刪除活動時已鎖定活動，尚未重新確認沒有訂單與匯入
+    EVENT_DELETE_LOCKED = "events.delete.locked"
     # 下單時已取得 idempotency key 的鎖並確認沒有既有結果
     ORDER_KEY_LOCKED = "orders.create.key_locked"
     # 下單時已鎖定座位，尚未建立訂單
@@ -54,6 +58,8 @@ class Checkpoint(StrEnum):
     IMPORT_BATCH_WRITTEN = "imports.run.batch_written"
     # 座位與 job 的結果已提交，尚未放開 job 的鎖
     IMPORT_COMMITTED = "imports.run.committed"
+    # worker 已替一批座位事件編號，尚未提交
+    SEAT_EVENTS_NUMBERED = "realtime.numbering.numbered"
 
 
 class PauseGate:

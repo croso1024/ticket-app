@@ -38,6 +38,8 @@ export interface SeatSyncDependencies {
 
 /** 正常時每 5 秒至少有一則 heartbeat（R6）。 */
 export const SILENCE_LIMIT_MS = 15_000
+/** 訊息在途中等待超過此時間時重新連線，捨棄積壓的訊息（R9）。 */
+export const LAG_LIMIT_MS = 5000
 /** 收到 `resync` 時隨機等待的上限，避免所有人同時重新取得。 */
 export const RESYNC_MAX_DELAY_MS = 2000
 /** 兩次重新取得的最短間隔，避免異常時不斷送出請求。 */
@@ -56,7 +58,7 @@ type SeatsMessage = Extract<StreamMessage, { type: 'seats' }>
  *
  * 1. 先建立連線並暫存事件，再取得座位狀態，最後套用序號較新的事件。
  * 2. 發現漏了事件（序號不連續，或 heartbeat 的序號較新）時重新取得。
- * 3. 斷線或超過 15 秒沒有訊息時重新連線，從第 1 步開始。
+ * 3. 斷線、超過 15 秒沒有訊息，或收到的訊息落後太多時重新連線，從第 1 步開始。
  *
  * 不依賴 React 與瀏覽器的 WebSocket，可單獨測試。
  */
@@ -80,6 +82,8 @@ export class SeatSync {
   private fetchFailures = 0
   /** 這條連線第一次取得座位狀態的時間。 */
   private syncedAt: number | null = null
+  /** 這條連線的 heartbeat 由送出到收到，目前最短的時間差。包含兩端時鐘的差異。 */
+  private shortestTransit = Number.POSITIVE_INFINITY
   /** 取得期間又收到 `resync`，那份狀態可能早於被丟棄的事件。 */
   private mustRefetch = false
   private silenceTimer: ReturnType<typeof setTimeout> | undefined
@@ -141,6 +145,7 @@ export class SeatSync {
     this.isDelayed = false
     this.mustRefetch = false
     this.syncedAt = null
+    this.shortestTransit = Number.POSITIVE_INFINITY
     this.disconnect?.()
     this.disconnect = null
   }
@@ -196,6 +201,10 @@ export class SeatSync {
         else this.apply(message)
         break
       case 'heartbeat':
+        if (message.sent_at !== null && this.isLagging(message.sent_at)) {
+          this.reconnect()
+          return
+        }
         this.isDelayed = message.delayed
         // 較小時不處理：剛取得的座位狀態可能比此副本讀到的事件新
         if (this.buffer === null && message.seq > this.seq) this.resync()
@@ -207,6 +216,16 @@ export class SeatSync {
         else if (this.buffer === null) this.resync(this.random() * RESYNC_MAX_DELAY_MS)
         break
     }
+  }
+
+  /**
+   * 網路緩慢時，舊訊息會在途中排隊：畫面持續更新，內容卻已過時，其他檢查都無法發現。
+   * 兩端的時鐘可能不同，因此不直接計算延遲，只看比最快的一則多花了多少時間。
+   */
+  private isLagging(sentAt: number): boolean {
+    const transit = Date.now() - sentAt
+    this.shortestTransit = Math.min(this.shortestTransit, transit)
+    return transit - this.shortestTransit > LAG_LIMIT_MS
   }
 
   private apply(message: SeatsMessage): void {

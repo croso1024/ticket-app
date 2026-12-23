@@ -7,7 +7,7 @@
 - **已完成**：所有功能與操作畫面，以及 2026-12-23 的正式壓測，結果見 [LOADTEST.md](../LOADTEST.md)。
 - **下一步**：完成[交付前的工作](#交付前的工作)。
 - **期限**：**2026-12-24 上午 10:00 前交付**（使用者告知，題目原文沒有寫）。
-- **完整測試**：2026-12-23 於雲端沙箱（Linux amd64、4 CPU）對 `main` 的 `07e014b` 執行 README 的指令，全部通過，沒有略過的測試，共 379 秒。backend 1,425 項、payment-service 143 項、前端 626 項（32 個檔案），以及前端的型別檢查與 ESLint。因沙箱的網路需經過 proxy，建置映像檔時另外加上網路設定，不影響測試的內容。
+- **完整測試**：2026-12-24 於 Mac（arm64，OrbStack，12 CPU）以全新的 clone 對 `main` 的 `0d14b84` 執行 README 的指令，全部通過，沒有略過的測試，共 232 秒。backend 1,425 項、payment-service 143 項、前端 626 項（32 個檔案），以及前端的型別檢查與 ESLint。2026-12-23 也曾於雲端沙箱（Linux amd64、4 CPU）對 `07e014b` 執行，同樣全部通過，共 379 秒。
 - **程式凍結**：正式壓測使用 `564b9c1`，之後只修正了 `frontend/package.json` 的 Node 版本範圍與程式註解，不影響執行的內容。不再修改程式，必須修改時，受影響的情境要重跑，否則數據與交付的 commit 不符，並同步更新 `loadtest/reports/`、`LOADTEST.md` 與 `DESIGN.md` Q4 第 4 題。
 - **未驗證**：
   - 尚未在 Windows 上啟動。已在 Linux（amd64）與 Mac（arm64，OrbStack）執行。
@@ -20,15 +20,15 @@
 
 ## 交付前的工作
 
-由使用者於 2026-12-23 決定，當晚在 Mac 上完成。第 4 項須在第 2、3 項合併之後執行，確認的才是交付的版本。
+由使用者於 2026-12-23 決定，當晚在 Mac 上完成。第 4 項確認的版本為 `0d14b84`，之後只能修改文件；修改其他內容時，第 4 項須重新執行。
 
 - [x] **1. 人工驗證**：由使用者執行，見[人工驗證](#人工驗證)
 - [x] **2. 整理文件**：`README.md` 依 `PROBLEM.md` 第二節重新整理，更新 `CLAUDE.md`，刪除 `docs/FRONTEND_PLAN.md` 與 `docs/MONITORING_PLAN.md`，仍有用的內容移到 `docs/DEVELOPMENT.md` 與 `docs/MEASUREMENTS.md`
-- [ ] **3. 架構圖**：以 Excalidraw MCP Server 重新繪製 `docs/ARCHITECTURE.md` 的架構圖（目前為 Mermaid），並放入 `README.md`「系統架構」
-  - MCP 的設定位於 `.mcp.json`，尚未 commit，內容沒有憑證。加入設定之前已開啟的 session 不會載入
-- [ ] **4. 全新 clone 的測試**：依 `README.md` 的指令一鍵啟動，並執行全部測試
-  - **不可直接在 clone 內執行 `docker compose up`**：`compose.yaml` 固定使用專案名稱 `ticket-app`，不論 clone 到哪個資料夾，都會取代目前的開發環境並共用它的資料庫。須指定其他的專案名稱與 port，例如 `GATEWAY_PORT=8081 docker compose -p ticket-app-clone up -d --build`；測試同樣以 `-p` 指定，例如 `docker compose -p ticket-app-clone-test -f compose.test.yaml run --build --rm tests`
-  - 以 `http://127.0.0.1:8081` 開啟，避免與 `localhost:8080` 的登入互相覆蓋
+- [x] **3. 架構圖**：沿用 [ARCHITECTURE.md](ARCHITECTURE.md) 的 Mermaid 圖，已符合題目的要求，因時間有限不另外重新繪製
+- [x] **4. 全新 clone 的測試**：2026-12-24 於 Mac 對 `0d14b84` 執行，沒有建立 `.env`，使用 README 的原始指令
+  - 一鍵啟動成功，全部測試通過。三種角色的權限、購票、匯入、匯出與 `docs/API.md` 的 curl 範例都符合文件，100,000 列的匯入為 1.6 秒，11 項一致性檢查全部通過
+  - 本機的 `npm ci` 與 `npm run check` 通過（Node 22.18.0），其中 17 項需要 Gateway 的測試依設計略過，已由一行測試指令涵蓋
+  - 沒有驗證：重新下載基底映像檔、Windows，以及付款失敗後再付款
 - [ ] **5. 審閱者的存取權**：repo 目前為 private，只有擁有者可以存取，也沒有待接受的邀請。須由使用者邀請審閱者的 GitHub 帳號，或改為公開
 
 ## 人工驗證

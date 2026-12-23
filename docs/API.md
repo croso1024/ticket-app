@@ -687,3 +687,45 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 座位配置的快取 | 以 `ETag` 確認，不設定期限 | 重新建立資料庫後活動編號會由 1 重新開始，設定期限時，瀏覽器會將先前的座位圖用於另一場活動 |
 | `seat_number` | 正整數；`row_label` 與 `zone_code` 為文字 | 題目未規定型別；整數才能確定座位的順序，也避免 `1` 與 `01` 被視為不同座位 |
 | 檔案上限 | 20MB 以 20 × 1024 × 1024 bytes 計算 | 題目未規定；採較寬的解讀 |
+
+## 七、使用範例
+
+以 curl 走過匯入座位與匯出報表。操作介面使用相同的端點。
+
+**登入，並建立有四個區域的草稿**
+
+```bash
+API=http://localhost:8080/api/v1
+
+curl -s -c /tmp/cookies.txt -H 'Content-Type: application/json' $API/auth/login \
+  -d '{"email": "user@example.com", "password": "user-password"}'
+
+curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events -d '{
+  "title": "匯入測試", "category": "演唱會", "venue": "範例體育館",
+  "sale_starts_at": "2026-12-24T00:00:00Z", "sale_ends_at": "2027-12-31T00:00:00Z",
+  "zones": [{"zone_code": "A", "price": 4800}, {"zone_code": "B", "price": 3600},
+            {"zone_code": "C", "price": 2400}, {"zone_code": "D", "price": 1200}]}'
+```
+
+**匯入座位**：以下的活動編號為 1，匯入與匯出的編號也須換成回傳的值。同一活動一次只能有一個匯入，因此完成後才能上傳下一個檔案。
+
+```bash
+curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats.csv
+curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats-with-errors.csv -F mode=skip_invalid
+
+# 查詢進度，並下載錯誤報告
+curl -s -b /tmp/cookies.txt $API/events/1/imports/2
+curl -s -b /tmp/cookies.txt $API/events/1/imports/2/errors.csv
+```
+
+**匯出報表**：在背景產生，`status` 為 `succeeded` 後才能下載。`timezone` 可省略，預設為 `Asia/Taipei`。
+
+```bash
+curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events/1/exports -d '{"timezone": "Asia/Taipei"}'
+
+curl -s -b /tmp/cookies.txt $API/events/1/exports/1
+curl -s -b /tmp/cookies.txt $API/events/1/exports/1/file -o report.xlsx
+
+# 刪除，執行中也可以
+curl -s -b /tmp/cookies.txt -X DELETE $API/events/1/exports/1
+```

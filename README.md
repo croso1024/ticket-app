@@ -18,7 +18,7 @@ docker compose up -d --build
 |---|---|
 | `gateway` | Nginx，提供操作介面並轉送 API，是唯一對外開放的服務，使用主機的 port 8080，預設只接受這台電腦的連線 |
 | `api` | FastAPI，預設 4 個副本。主機的 CPU 或記憶體不足時，可設定 `API_REPLICAS` 減少 |
-| `worker-short`、`worker-batch` | 背景工作。前者負責逾時釋放、付款結果查詢、退款與座位事件編號，後者負責座位匯入 |
+| `worker-short`、`worker-batch` | 背景工作。前者負責逾時釋放、付款結果查詢、退款與座位事件編號，後者負責座位匯入與報表匯出 |
 | `payment-service` | 模擬金流 |
 | `postgres` | 資料庫，資料保存在 volume `ticket-app_postgres-data` |
 | `init` | 一次性的初始化程序，完成後狀態為 `Exited (0)` |
@@ -89,7 +89,7 @@ curl -s -b /tmp/cookies.txt $API/events/1/imports/2/errors.csv
 
 ## 匯出報表
 
-操作畫面尚未實作，目前以 API 匯出。沿用上方登入後的 cookie，`timezone` 可省略，預設為 `Asia/Taipei`：
+由活動頁或管理頁的「報表」匯出，選擇時區後在背景產生，完成後即可下載。也可以使用 API，沿用上方登入後的 cookie，`timezone` 可省略，預設為 `Asia/Taipei`：
 
 ```bash
 curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events/1/exports -d '{"timezone": "Asia/Taipei"}'
@@ -116,9 +116,9 @@ curl -s -b /tmp/cookies.txt -X DELETE $API/events/1/exports/1
 | 即時座位圖與自己選位、系統配位、付款、取消並退款、我的訂單 | 可用 |
 | 提前結束售票（Admin） | 可用，按鈕位於活動頁 |
 | 座位匯入 | 畫面尚未實作，可使用 API，見[匯入座位](#匯入座位) |
-| 建立、修改、發布與刪除活動 | 畫面尚未實作，可使用 API |
-| 報表 | 畫面尚未實作，可使用 API，見[匯出報表](#匯出報表) |
-| 監控與告警、使用者管理、日誌查詢（Admin） | 可用 |
+| 建立、修改、發布與刪除活動 | 可用。由活動列表的「建立活動」建立草稿，以「我的活動」或活動頁的「管理活動」進入管理頁 |
+| 報表（活動建立者、Admin 與 Viewer） | 可用，按鈕位於活動頁，見[匯出報表](#匯出報表) |
+| 監控與告警、訂單管理、使用者管理、日誌查詢（Admin） | 可用 |
 
 ## 執行測試
 
@@ -155,7 +155,7 @@ docker compose exec api python -m app.tools.consistency
 
 ## 已知問題與未完成項目
 
-- 尚未實作：建立與修改活動、座位匯入、報表與 Admin 訂單管理的操作畫面（皆可使用 API）。
+- 尚未實作：座位匯入的操作畫面（可使用 API）。
 - 即時座位圖的訊息不壓縮，觀看人數很多時流量較大（`DESIGN.md`「即時座位圖」）。
 - 下單使用的 idempotency key 不會自動清除（`DESIGN.md` B32）。
 - Swagger UI 的網頁資源由 CDN 載入，無法連上網路時看不到畫面，但不影響 API。

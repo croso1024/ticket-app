@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
+from app.modules.realtime import numbering
 from app.modules.seat_import import active
 from app.modules.seat_import import jobs as import_jobs
 from tests.support.accounts import sign_in
@@ -166,3 +167,46 @@ async def test_polling_for_unfinished_imports(api, import_history):
 async def test_active_import_of_the_event(api, import_history):
     parameters = {"event_id": import_history["id"]}
     assert await blocks_read(api, active.SELECT_ACTIVE, parameters) <= MAX_BLOCKS
+
+
+async def add_seat_events(sql, event_id: int, count: int, *, numbered: bool) -> None:
+    await sql.execute(
+        """
+        INSERT INTO seat_events (event_id, seq, seat_id, status, seat_version)
+        SELECT $1, CASE WHEN $3 THEN number END, number, 'held', 2
+        FROM generate_series(1, $2::int) AS number
+        """,
+        event_id,
+        count,
+        numbered,
+    )
+
+
+@pytest.fixture
+async def seat_event_history(sql) -> int:
+    """統計更新後，兩場活動各累積大量已編號的事件，其中一場有少量尚未編號。"""
+    await sql.execute("VACUUM ANALYZE seat_events")
+    for event_id in (1, 2):
+        await add_seat_events(sql, event_id, ROWS, numbered=True)
+    await add_seat_events(sql, 2, 5, numbered=False)
+    return 2
+
+
+async def test_polling_for_events_to_number(api, seat_event_history):
+    """每 0.1 秒執行一次，不可讀過已編號的事件。"""
+    assert await blocks_read(api, numbering.LIST_PENDING_EVENTS, {}) <= MAX_BLOCKS
+
+
+async def test_polling_does_not_read_the_whole_backlog(api, sql):
+    """worker 停止一段時間後，只列出活動，不可讀過所有積壓的事件。"""
+    await sql.execute("VACUUM ANALYZE seat_events")
+    for event_id in (1, 2):
+        await add_seat_events(sql, event_id, ROWS, numbered=False)
+    assert await blocks_read(api, numbering.LIST_PENDING_EVENTS, {}) <= MAX_BLOCKS
+
+
+async def test_numbering_a_batch(api, sql, seat_event_history):
+    """成本只隨這一批的筆數增加，不隨累積的事件增加。"""
+    parameters = {"event_id": seat_event_history, "limit": 5}
+    # 每筆都要更新資料與三個索引
+    assert await blocks_read(api, numbering.NUMBER_BATCH, parameters) <= 3 * MAX_BLOCKS

@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # 背景工作沒有工作可做時，多久檢查一次
     worker_poll_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0
 
+    # 沒有待編號的座位事件時，多久檢查一次
+    seat_event_numbering_interval_seconds: Annotated[float, Field(gt=0, le=10)] = 0.1
+
     # 鎖位保留的時間（B1）。修改後只影響新的訂單
     order_hold_seconds: Annotated[int, Field(ge=1, le=86_400)] = 300
 

@@ -54,6 +54,8 @@ class Checkpoint(StrEnum):
     IMPORT_BATCH_WRITTEN = "imports.run.batch_written"
     # 座位與 job 的結果已提交，尚未放開 job 的鎖
     IMPORT_COMMITTED = "imports.run.committed"
+    # worker 已替一批座位事件編號，尚未提交
+    SEAT_EVENTS_NUMBERED = "realtime.numbering.numbered"
 
 
 class PauseGate:

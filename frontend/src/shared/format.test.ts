@@ -1,6 +1,13 @@
 import { expect, test } from 'vitest'
 
-import { formatDuration, formatMoney, formatPercent, formatPeriod, serviceFee } from './format'
+import {
+  formatDuration,
+  formatMoney,
+  formatPercent,
+  formatPeriod,
+  formatSeatRows,
+  serviceFee,
+} from './format'
 
 test.each([
   [9600, 480],
@@ -39,4 +46,15 @@ test('期間跨日時，結束時間加上日期', () => {
   const at = (day: number, second: number) => new Date(2020, 11, day, 12, 0, second).toISOString()
   expect(formatPeriod(at(24, 5), at(24, 41))).toBe('2020/12/24 12:00:05 至 12:00:41')
   expect(formatPeriod(at(24, 5), at(25, 0))).toBe('2020/12/24 12:00:05 至 2020/12/25 12:00:00')
+})
+
+test('相同一排的座位合併，不同區域或排分開', () => {
+  const seat = (zone_code: string, row_label: string, seat_number: number) => ({
+    zone_code,
+    row_label,
+    seat_number,
+  })
+  expect(
+    formatSeatRows([seat('A', '26', 24), seat('B', '26', 7), seat('A', '26', 25), seat('A', '2', 1)]),
+  ).toEqual(['A 區 26 排 24、25 號', 'B 區 26 排 7 號', 'A 區 2 排 1 號'])
 })

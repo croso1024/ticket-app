@@ -117,6 +117,45 @@ export function sceneView(scene: OrderScene, order: OrderContent): SceneView {
   }
 }
 
+/** Admin 查看他人的訂單時，與購買人不同的文字。每種狀態都必須提供說明，避免顯示給購買人的內容。 */
+const ADMIN_TEXTS: Record<
+  OrderScene,
+  (order: OrderContent) => Pick<SceneView, 'body'> & Partial<SceneView>
+> = {
+  pending: () => ({
+    title: '等待購買人付款',
+    body: '只有購買人可以付款，逾時後座位會自動釋出。',
+  }),
+  failed: () => ({
+    title: '付款失敗，等待購買人重試',
+    body: '座位仍為購買人保留，但期限不會延長。',
+  }),
+  processing: () => ({ body: '等待付款結果期間無法取消訂單。' }),
+  confirming: () => ({ body: '正在向系統確認訂單狀態，請稍候。' }),
+  paid: (order) => ({
+    title: '已付款',
+    amountLabel: '付款金額',
+    body: `售票結束（${formatDateTime(order.event.sale_ends_at)}）前，購買人可以自行取消。代為取消時會全額退款，包含服務費。`,
+  }),
+  paid_ended: () => ({
+    title: '已付款，售票已結束',
+    amountLabel: '付款金額',
+    body: '購買人已無法自行取消，只能由管理員代為處理。代為取消時會全額退款，包含服務費。',
+  }),
+  checking: () => ({ body: '座位已釋出。若這筆付款已扣款，系統會自動全額退款，不需要處理。' }),
+  refunding: () => ({ body: '座位已釋出。退款會自動完成，若暫時失敗，系統會持續重試。' }),
+  refunded: () => ({ body: '這筆訂單已結束，購買人的購票額度已恢復。' }),
+  expired: () => ({
+    body: '購買人未在期限內完成付款，座位已釋出。沒有扣款，購票額度已恢復。',
+  }),
+  cancelled: () => ({ body: '座位已釋出。沒有扣款，購買人的購票額度已恢復。' }),
+}
+
+export const adminSceneView = (scene: OrderScene, order: OrderContent): SceneView => ({
+  ...sceneView(scene, order),
+  ...ADMIN_TEXTS[scene](order),
+})
+
 /** 取消前的確認文字。不可取消的狀態為 `null`。 */
 export function cancelQuestion(scene: OrderScene, order: OrderContent, isAdmin: boolean): string | null {
   switch (scene) {
@@ -128,6 +167,21 @@ export function cancelQuestion(scene: OrderScene, order: OrderContent, isAdmin: 
     case 'paid_ended':
       // Admin 不受售票期間限制（A11）
       return isAdmin ? refundQuestion(order) : null
+    default:
+      return null
+  }
+}
+
+/** Admin 代為取消前的確認文字。 */
+export function adminCancelQuestion(scene: OrderScene, order: OrderContent): string | null {
+  switch (scene) {
+    case 'pending':
+    case 'failed':
+      return '取消後座位會立即釋出。要代為取消嗎？'
+    // 不受售票期間限制（A11）
+    case 'paid':
+    case 'paid_ended':
+      return `將退款 ${formatMoney(order.total)} 給購買人，座位會立即釋出。要代為取消嗎？`
     default:
       return null
   }

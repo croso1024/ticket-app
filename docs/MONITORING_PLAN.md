@@ -152,7 +152,7 @@ A10 必須在 transaction 內取得鎖之後，重新確認操作者仍是啟用
 | `latency_p95` | 全站 | 超過 2 秒，且至少 20 個請求 |
 | `purchase_failure_rate` | 活動 | 超過 70%、至少 20 次下單，且活動仍有可購買的座位 |
 | `late_payment_rate` | 全站 | 超過 10%，且至少 5 筆太晚 |
-| `background_stalled` | 工作 | 等待超過 10 秒 |
+| `background_stalled` | 工作 | 等待超過 10 秒，退款為 30 秒 |
 
 `background_stalled` 的等待時間（M11）：
 
@@ -168,7 +168,7 @@ A10 必須在 transaction 內取得鎖之後，重新確認操作者仍是啟用
 
 ## 畫面
 
-有設計稿的只有監控頁（`Monitor`、`MonitorNormal`、`MonitorStale`、`MonitorEmpty`）。讀不到設計稿時依下列內容實作：
+監控頁的設計稿為 `Monitor`、`MonitorNormal`、`MonitorStale`、`MonitorEmpty`。讀不到設計稿時依下列內容實作：
 
 - **狀態列**：位於最上方，分為正常、告警進行中、監控資料中斷、正在累積資料四種，並顯示最後更新時間。
 - **圖表**：購票失敗率、系統錯誤率、回應延遲（p50、p95、p99，佔整列）、RPS、即時連線數。顯示最近 5 分鐘與門檻線，告警時將對應的圖表加上紅框（`DESIGN.md` U16）。
@@ -186,7 +186,7 @@ A10 必須在 transaction 內取得鎖之後，重新確認操作者仍是啟用
 3. [x] 告警規則與 `GET /admin/alerts`
 4. [x] 使用者管理與日誌查詢的端點
 5. [x] 監控頁。已依設計稿實作，並以真正的 API 在瀏覽器確認告警的開始與結束
-6. [x] 使用者與日誌的畫面。沒有設計稿，使用 Ant Design 標準元件，並以真正的 API 在瀏覽器確認
+6. [x] 使用者與日誌的畫面。當時沒有設計稿，使用 Ant Design 標準元件，之後才依畫面補繪。並以真正的 API 在瀏覽器確認
 7. [x] 補上 `DESIGN.md` 的資料表、M3 與 M14 的最少次數、連線總數與 Q6，以及 `docs/API.md`、`.env.example` 與 `PLAN.md`
 
 時間不足時，依序縮減第 6 步與第 3 步的規則數量。

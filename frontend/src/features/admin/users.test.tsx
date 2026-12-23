@@ -51,6 +51,7 @@ test('篩選條件存放在網址，無法辨識的值視為沒有篩選', async
   await waitFor(() => expect(emails()).toEqual(['viewer@example.com']))
   await user.type(screen.getByRole('searchbox', { name: '搜尋 email' }), 'USER@{Enter}')
   expect(await screen.findByText('沒有符合條件的使用者')).toBeInTheDocument()
+  expect(screen.getByRole('searchbox', { name: '搜尋 email' })).toHaveFocus()
   expect(currentPath()).toBe('/admin/users?role=viewer&is_active=true&q=USER%40')
 })
 
@@ -109,6 +110,16 @@ test('停用帳號時，按鈕明確寫出動作', async () => {
   await waitFor(async () => expect(await findRow('viewer@example.com')).toHaveTextContent('已停用'))
   expect(sent).toEqual([{ is_active: false }])
   server.events.removeAllListeners()
+})
+
+test('重新啟用帳號時，不提醒會立即登出', async () => {
+  const { mock } = startAdmin()
+  Object.assign(mock.users[1] ?? {}, { is_active: false })
+  const { user } = renderApp('/admin/users')
+  const dialog = await openEdit(user, 'user@example.com')
+  await user.click(dialog.getByRole('radio', { name: '啟用' }))
+  expect(dialog.getByRole('button', { name: '儲存' })).toBeEnabled()
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 test('修改失敗時保留視窗並說明原因，列表更新為最新的內容', async () => {

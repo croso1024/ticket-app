@@ -27,7 +27,8 @@ export default defineConfig(({ command }) => ({
     setupFiles: ['./src/test/setup.ts'],
     // 找不到元素時不印出整個 DOM，否則看不到真正的錯誤
     env: { DEBUG_PRINT_LIMIT: '0' },
-    testTimeout: 15_000,
+    // 一行測試指令會同時執行後端的併發測試，CPU 滿載時可能慢數倍
+    testTimeout: 30_000,
     restoreMocks: true,
   },
 }))

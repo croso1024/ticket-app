@@ -1,19 +1,15 @@
 # 前端開發計畫
 
-分支 `feat/frontend-ticketing` 專用的工作計畫，與訂票核心（`feat/booking-core`）同時進行。整體進度與期限見 [PLAN.md](PLAN.md)，**2026-12-24 上午 10:00 前交付**。
+前端畫面的工作計畫。第一輪於 `feat/frontend-ticketing` 進行，已合併到 `main`；第二輪於 `feat/management-ui` 進行。整體進度與期限見 [PLAN.md](PLAN.md)，**2026-12-24 上午 10:00 前交付**。
 
 ## 目前狀態
 
 - **已完成**：第一輪的所有項目，皆以真正的 API 經由 Gateway 驗收。
-- **第二輪**：監控、使用者、日誌的畫面已在 `feat/monitoring` 完成，其餘待設計稿完成後開始，見[第二輪](#第二輪)。
-- **最後核對的版本**：`main` 的 `484ccb1`（已合併後端第 4、5 項）。開始新的項目前，以 `git diff 484ccb1 main -- docs/API.md DESIGN.md` 查看規格的變更。
-
-## 結論
-
-- **開發可以獨立進行**：不需要 migration，程式都在 `frontend/`，與核心幾乎不會改到同一個檔案。
-- **驗收不能完全獨立**：多數畫面需要的 API 尚未完成，因此分成兩個階段。
+- **第二輪**：所有畫面皆已完成，見[第二輪](#第二輪)。
 
 ## 範圍
+
+「暫不進行」的項目中，除了行動裝置版面與多語系，都已完成：監控、使用者管理與日誌查詢於 `PLAN.md` 第 9 項，其餘於[第二輪](#第二輪)。
 
 | 第一輪 | 暫不進行 |
 |---|---|
@@ -26,17 +22,7 @@
 
 ## 依據的文件
 
-**API 與行為規格以核心分支為準**，此分支內的 `docs/API.md` 與 `DESIGN.md` 是較舊的版本：
-
-```bash
-git show feat/booking-core:docs/API.md
-git show feat/booking-core:DESIGN.md
-git show feat/booking-core:docs/PLAN.md   # 核心的進度
-```
-
-- 只讀取已提交的內容，不要讀取核心工作區中尚未提交的檔案。
-- 每次開始新的工作項目前重新讀取一次。以 `git log feat/booking-core -- docs/API.md DESIGN.md` 查看是否有變更。
-- 規格不足或不合理時告知使用者，不要自行修改 `docs/API.md`。`DESIGN.md` 只新增「前端畫面」一節，不修改既有內容。
+- API 與行為規格以目前分支的 `docs/API.md` 與 `DESIGN.md` 為準。規格不足或不合理時告知使用者，不要自行修改 `docs/API.md`。
 - 設計稿的讀取方式與優先順序見 `CLAUDE.md`「前端設計稿」。
 
 ## 工作項目
@@ -59,27 +45,55 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 
 ### 第二輪
 
-以 `feat/monitoring` 為基礎，並以該分支的 `docs/API.md` 與 `DESIGN.md` 為準。
+於 `feat/management-ui` 進行，以 `main` 的 `7438694` 為基礎。決定見 `DESIGN.md` 的 U18～U30。
 
-| 畫面 | 狀態 | 設計稿 | 程式 |
-|---|---|---|---|
-| 監控與告警 `/admin/monitor` | 已完成，以真正的 API 確認 | 有 | `src/features/monitoring/` |
-| 使用者 `/admin/users`、日誌 `/admin/logs` | 已完成，以真正的 API 確認 | 待補繪，依現有的畫面 | `src/features/admin/` |
-| 建立與修改活動，包含區域與票價、`version_conflict` | 未開始，後端已完成 | 待繪製 | |
-| 發布與刪除活動、自己的草稿列表 | 未開始，後端已完成 | 待繪製 | |
-| 座位匯入：上傳、進度、錯誤報告 | 未開始，後端已完成 | 待繪製 | |
-| 報表匯出：選擇時區、進度、下載、刪除 | 未開始，後端已完成 | 待繪製 | |
-| Admin 訂單管理 | 未開始，後端已完成 | 待繪製 | |
-| 登入、註冊、活動列表、我的訂單 | 第一輪已完成 | 待補繪，依現有的畫面 | `src/features/auth/`、`events/`、`orders/` |
-| 錯誤提示：`event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`、`too_many_exports` | 隨對應的畫面加入 | 待補繪 | |
+依下列階段順序進行，每個階段完成測試與獨立 review 後 commit 並 push，因此可由任一階段接手：
+
+| 階段 | 內容 | 狀態 |
+|---|---|---|
+| 0. 基礎 | 本次的決定、退款的告警門檻（M11）、`request` 支援 `DELETE` 與上傳、`canManageEvent` 與 `canExportReports`、錯誤提示 | 已完成 |
+| 1. 設計稿 | 活動管理、座位匯入、報表、Admin 訂單、入口、缺少的錯誤提示 | 已完成，使用者已確認 |
+| 2. 報表 | `/events/:eventId/reports`：選擇時區、進度、下載、刪除 | 已完成，並以真正的 API 在瀏覽器操作 |
+| 3. 活動管理 | `/events/new`、`/events/:eventId/manage`：建立、修改、發布、刪除，以及列表的「我的活動」 | 已完成，並以真正的 API 在瀏覽器操作，包含兩人同時編輯 |
+| 4. 座位匯入 | 位於管理頁：上傳、結果、錯誤報告、匯入紀錄。完成後以真正的 API 驗收「建立 → 匯入 → 發布 → 購票 → 報表」 | 已完成，並以真正的 API 在瀏覽器操作，包含 100,000 列的檔案 |
+| 5. Admin 訂單 | `/admin/orders`，以及 Admin 查看他人訂單時的文字 | 已完成，並以真正的 API 在瀏覽器操作 |
+| 6. 收尾 | 補繪登入、註冊、活動列表、我的訂單、使用者、日誌的設計稿（依現有畫面），更新 `README.md` | 已完成 |
+
+**交接：獨立審查與待決定的事項**
+
+所有畫面都已合併到 `feat/management-ui`，沒有尚未合併的工作分支。2026-12-23 由 4 個獨立的 agent 審查 `7438694..6567cad` 的全部改動，沒有找到嚴重的問題。12 個小問題已逐一重現並修正，改壞後測試仍會通過的保護也已補上測試，見 `AI_USAGE.md` 第 76～87 項。
+
+審查與修正只以 mock 驗證。修正之後尚未執行完整測試，也沒有以真正的 API 或瀏覽器再次操作。
+
+以下由使用者決定，不影響目前的功能：
+
+- **上傳座位檔案期間仍可發布**：發布成功後檔案會被拒絕，座位無法再匯入（E8）。視窗只提醒完全沒有座位的區域。建議在確認視窗加上「檔案仍在上傳，發布後不會匯入」的提醒；另一個做法是上傳期間停用「發布活動」，但會擴大 U20 的例外。
+- **買家在另一個分頁完成付款後，由原本的分頁取消**：確認的內容仍是「座位會立即釋出」，實際上會取消並退款。U28 只要求代為取消時先查詢最新狀態。
+- **取消訂單的 API 是否接受預期的狀態**：可完全避免 U28 的已知限制，須修改後端。
+- **檔名含有雙引號時顯示為 `%22`**：瀏覽器會將其編碼，後端沒有還原。只影響匯入紀錄顯示的檔名。
+- **外觀**：登入與註冊的錯誤文字太靠近下一個欄位；部分說明文字的顏色偏淡；日誌的「服務」欄太窄，「金流服務」會折成兩行。
+- **訂單管理的列表**：不會自動更新，也沒有重新整理的按鈕。
+
+尚未驗證：Chromium 以外的瀏覽器、1440px 以外的寬度；真正的環境中的 `too_many_uploads` 與 `internal_error`，只有 mock 的測試。
+
+**實作時必須處理**
+
+- 座位配置的快取以活動的狀態區分，因此不論由誰發布都會重新取得。匯入成功後仍必須讓 `layoutKey(活動編號)` 失效，否則已開啟的畫面不會更新。
+- 修改活動時只送出有變更的欄位。匯入中或發布後，只要內容包含 `zones` 就會被拒絕，即使沒有改變。
+- `validation_failed` 的欄位為 `zones.0.price` 的格式；整體的錯誤為 `zones` 或 `body`，沒有對應的輸入框。
+- 發布時對方已修改為 `version_conflict`；修改區域或時間時對方已發布，則為 `event_already_published`（E15）。
+- 匯入的驗證階段沒有 `total_rows`，不可顯示百分比。上傳前先檢查檔案大小。
+- 相同檔案會得到先前的 job，以狀態碼分辨：202 為新的 job，200 為既有的 job，可能仍在執行。
 
 **可沿用的部分**
 
+- **權限**：`canManageEvent` 與 `canExportReports`，位於 `features/auth/session.ts`。
 - **Admin 的頁面**：放在 `routes.tsx` 的 `RequireAdmin` 之下，並以 `isAdmin` 決定是否顯示導覽連結。`nginx.conf` 已包含 `/admin`；新增其他第一層路徑時必須同步修改，由 `routes.test.ts` 檢查。
-- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`。匯入、報表、活動管理的 `error.code` 尚未加入 `shared/errors/messages.ts`。
-- **`request`**：支援 `GET`、`POST`、`PATCH`。修改活動、刪除、上傳檔案與下載報表需要另外擴充。
-- **mock**：`VITE_MOCK` 新增 `monitoring` 與 `admin`。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態。
-- 使用者與日誌若之後有設計稿，只需調整外觀，行為的測試可以保留。
+- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`，無法復原的操作使用 `shared/ConfirmModal.tsx`。
+- **`request`**：內容為 `FormData` 時以 multipart 傳送，並以 `timeoutMs` 放寬時間。需要以 200 與 202 分辨既有與新的 job 時，使用 `requestWithStatus`。
+- **以 `cursor` 分頁的列表**：操作後以 `shared/cursorList.ts` 更新快取，不會取消進行中的「載入更多」。
+- **下載**：`shared/download.ts` 的 `startDownload`，可在非同步的檢查之後呼叫（U24）。
+- **mock**：`VITE_MOCK` 新增 `monitoring`、`admin`、`reports` 與 `imports`（須同時指定 `events`）。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態，以 `mockReports.jobs` 修改匯出的內容，以 `mockImports.addJob` 加入匯入。
 
 只以 mock 驗證的項目一律標示「已實作，未串接」，不可寫成完成。
 
@@ -96,44 +110,9 @@ npm run check                            # 型別檢查、lint、測試
 
 - 使用開發伺服器前，在此 worktree 建立不提交的 `.env`，內容為 `GATEWAY_PORT=8081` 與包含 `http://127.0.0.1:5173` 的 `ALLOWED_ORIGINS`。
 
-### 後端完成後才能驗收
-
-狀態為 2026-12-22 建立本文件時的情況，最新進度以核心分支的 `docs/PLAN.md` 為準。
-
-| 畫面 | 需要的後端 | 目前狀態 |
-|---|---|---|
-| 註冊、登入、登出 | 已在 `main` | 已驗收 |
-| 下單、我的訂單、付款、取消、退款 | 核心第 4 項 | 已驗收 |
-| 活動列表 | `GET /events`（`PLAN.md` 第 8 項） | 已驗收 |
-| 座位圖 | 座位配置、座位狀態、WebSocket、事件編號（第 7 項） | 已驗收 |
-| 提前結束售票 | `POST /admin/events/{event_id}/end-sale`（第 8 項） | 已驗收 |
-
-- 以 mock 驗證過的內容要明確標示，不可寫成已完成串接。
-
-## 與核心分工
-
-| 規則 | 說明 |
-|---|---|
-| 各自的資料夾 | 核心使用原本的工作區，前端只使用自己的 worktree。不要修改核心的檔案，也不要在該資料夾切換分支或執行 Git 指令 |
-| 不修改 `backend/` 與 `payment-service/` | 需要後端配合時，先與使用者討論 |
-| 取得核心的程式碼 | 核心合併到 `main` 之後，以 `git merge main` 取得。不使用 rebase，也不直接合併尚未完成的核心分支 |
-| `docs/PLAN.md` | 核心正在更新，因此前端的進度只記錄在本文件，合併時再一併更新 |
-| `AI_USAGE.md` | 依 `CLAUDE.md` 當下記錄。兩個分支都會新增，合併時保留雙方的內容並重新編號 |
-
-### 可能與核心同時修改的檔案
-
-只做必要的修改，並先告知使用者：
-
-| 檔案 | 前端的修改 | 核心的修改 |
-|---|---|---|
-| `compose.yaml` | `gateway` 的建置方式 | `api` 的環境變數 |
-| `infra/gateway/` | 提供前端檔案 | 預期不會修改 |
-| `backend/tests/integration/test_stack.py` | 未知路徑的預期結果，見下方 | 第 8 步可能加入完整流程的測試 |
-| `compose.test.yaml`、`scripts/run_tests.py`、`infra/tests/` | 加入前端測試 | 預期不會修改 |
-
 ### 執行環境
 
-每次都要指定專案名稱，否則會重建核心正在使用的容器，測試也會刪除對方的測試資料庫：
+同一台電腦同時進行多項工作時，每次都要指定專案名稱與 port，否則會重建其他工作正在使用的容器，測試也會刪除對方的測試資料庫：
 
 ```bash
 # 啟動整組服務，網址為 http://127.0.0.1:8081
@@ -143,9 +122,9 @@ GATEWAY_PORT=8081 docker compose -p ticket-app-frontend up -d --build
 docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm tests
 ```
 
-- 8080 與名為 `ticket-app`、`ticket-app-test` 的容器屬於核心，不要停止或重建。
 - 不要在 `.env` 設定 `COMPOSE_PROJECT_NAME`，開發與測試會因此共用同一個專案。
-- cookie 不區分 port。核心的服務使用 `localhost:8080`，因此前端的 Gateway 與開發伺服器都以 `127.0.0.1` 開啟，否則兩邊的登入會互相覆蓋。
+- cookie 不區分 port。同時開啟兩組服務時，分別使用 `localhost` 與 `127.0.0.1`，否則兩邊的登入會互相覆蓋。
+- 前端的測試與後端的併發測試同時執行，CPU 滿載時可能慢數倍。填寫整個表單時以貼上代替逐字輸入，避免超過時間上限；檢查輸入行為的測試仍須逐字輸入。
 
 ## 需要注意的事項
 
@@ -166,7 +145,7 @@ docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm
 
 ### 容易做錯的規格
 
-細節以核心分支的 `DESIGN.md` 與 `docs/API.md` 為準：
+細節以 `DESIGN.md` 與 `docs/API.md` 為準：
 
 | 主題 | 規格 |
 |---|---|
@@ -195,7 +174,7 @@ docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm
 | 系統錯誤顯示 8 碼的編號 | 日誌以完整的 `request_id` 查詢，必須能取得完整的編號 |
 | 由 Google Fonts 載入字型 | 無法連上網路時會使用系統字型，不可影響版面 |
 
-登入、註冊、活動列表與我的訂單沒有設計稿，以 Ant Design 標準元件實作，並沿用相同配色。設計稿沒有的 `error.code` 列於 `docs/API.md` 第五節。
+登入、註冊、我的訂單、使用者與日誌的設計稿是依已實作的畫面補繪，因此按鈕高度、表格樣式與較早的設計稿略有不同。
 
 ### API 尚未寫明的內容
 

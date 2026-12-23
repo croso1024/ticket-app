@@ -1,3 +1,4 @@
+import type { EventBody } from '@/api/events'
 import type { OrderRequest } from '@/api/orders'
 import type {
   EventContent,
@@ -11,8 +12,11 @@ import type {
   SeatState,
   SeatStatus,
   User,
+  Zone,
 } from '@/api/types'
 import { MAX_SEATS, serviceFee } from '@/shared/format'
+
+import { parseEventBody } from './eventRules'
 
 export interface MockSeat {
   seat_id: number
@@ -72,6 +76,8 @@ export class TicketingMock {
   refundDelayMs = 3000
   /** 下一次付款的結果。 */
   paymentResult: 'succeeded' | 'failed' = 'succeeded'
+  /** 執行中的匯入：活動編號與 job 編號。 */
+  readonly activeImports = new Map<number, number>()
 
   private readonly events = new Map<number, MockEvent>()
   private readonly orders: OrderContent[] = []
@@ -83,19 +89,7 @@ export class TicketingMock {
 
   addEvent(fields: Partial<EventFields> & { id: number }, zones: MockZone[]): void {
     const now = Date.now()
-    const seats = zones.flatMap((zone) =>
-      zone.rows.flatMap(({ row_label, seat_numbers }) =>
-        seat_numbers.map<MockSeat>((seat_number) => ({
-          seat_id: this.nextSeatId++,
-          zone_code: zone.zone_code,
-          row_label,
-          seat_number,
-          status: 'available',
-          version: 1,
-          orderId: null,
-        })),
-      ),
-    )
+    const seats = zones.flatMap((zone) => this.newSeats(zone))
     this.events.set(fields.id, {
       title: '冬日星光演唱會',
       description: '',
@@ -112,6 +106,20 @@ export class TicketingMock {
       seats,
       seq: 0,
     })
+  }
+
+  private newSeats({ zone_code, rows }: MockZone): MockSeat[] {
+    return rows.flatMap(({ row_label, seat_numbers }) =>
+      seat_numbers.map((seat_number) => ({
+        seat_id: this.nextSeatId++,
+        zone_code,
+        row_label,
+        seat_number,
+        status: 'available' as const,
+        version: 1,
+        orderId: null,
+      })),
+    )
   }
 
   onSeatChange(listener: (change: SeatChange) => void): () => void {
@@ -131,6 +139,86 @@ export class TicketingMock {
     return this.eventContent(this.visibleEvent(user, id))
   }
 
+  createEvent(user: User, body: Record<string, unknown>): EventContent {
+    const { zones, ...fields } = parseBody(body, false) as unknown as EventBody
+    const id = Math.max(0, ...this.events.keys()) + 1
+    this.addEvent(
+      { id, ...fields, status: 'draft', version: 1, created_by: user.id, created_at: iso(Date.now()) },
+      zones.map((zone) => ({ ...zone, rows: [] })),
+    )
+    return this.getEvent(user, id)
+  }
+
+  /** 檢查的順序見 E15。 */
+  updateEvent(user: User, id: number, body: Record<string, unknown>): EventContent {
+    const { zones, ...fields } = parseBody(body, true) as Partial<EventBody>
+    const event = this.managedEvent(user, id)
+    const hasDraftOnlyFields = zones ?? fields.sale_starts_at ?? fields.sale_ends_at
+    if (event.status === 'published' && hasDraftOnlyFields) {
+      throw new Rejection(409, 'event_already_published')
+    }
+    ensureVersion(event, body.version)
+    ensureSalePeriod(event, fields)
+    if (zones) {
+      this.ensureNoImport(id)
+      replaceZones(event, zones)
+    }
+    Object.assign(event, fields)
+    event.version += 1
+    return this.eventContent(event)
+  }
+
+  publishEvent(user: User, id: number, version: unknown): EventContent {
+    const event = this.managedEvent(user, id)
+    if (event.status === 'published') return this.eventContent(event)
+    ensureVersion(event, version)
+    this.ensureNoImport(id)
+    if (Date.parse(event.sale_ends_at) <= Date.now()) throw new Rejection(409, 'sale_period_ended')
+    if (event.seats.length === 0) throw new Rejection(409, 'event_has_no_seats')
+    event.status = 'published'
+    event.version += 1
+    return this.eventContent(event)
+  }
+
+  deleteEvent(user: User, id: number): void {
+    this.managedEvent(user, id)
+    // 包含已取消與逾時的訂單（E4）
+    if (this.orders.some((order) => order.event.id === id)) throw new Rejection(409, 'event_has_orders')
+    this.ensureNoImport(id)
+    this.events.delete(id)
+  }
+
+  /** 不檢查權限，供匯入的 mock 使用。 */
+  findEvent(id: number): { zones: MockZone[]; seats: MockSeat[] } {
+    const event = this.events.get(id)
+    if (!event) throw new Error('找不到活動')
+    return event
+  }
+
+  /** 匯入完成後的結果。區域必須已經存在。 */
+  importSeats(eventId: number, imported: Omit<MockZone, 'price'>): void {
+    const event = this.findEvent(eventId)
+    const zone = event.zones.find(({ zone_code }) => zone_code === imported.zone_code)
+    if (!zone) throw new Error('找不到區域')
+    for (const { row_label, seat_numbers } of imported.rows) {
+      const row = zone.rows.find((item) => item.row_label === row_label)
+      if (row) row.seat_numbers.push(...seat_numbers)
+      else zone.rows.push({ row_label, seat_numbers: [...seat_numbers] })
+    }
+    event.seats.push(...this.newSeats({ ...imported, price: zone.price }))
+  }
+
+  private managedEvent(user: User, id: number): MockEvent {
+    const event = this.visibleEvent(user, id)
+    if (!canManage(user, event)) throw new Rejection(403, 'forbidden')
+    return event
+  }
+
+  private ensureNoImport(id: number): void {
+    const import_id = this.activeImports.get(id)
+    if (import_id !== undefined) throw new Rejection(409, 'import_in_progress', { import_id })
+  }
+
   endSale(id: number): EventContent {
     const event = this.events.get(id)
     if (!event) throw new Rejection(404, 'not_found')
@@ -141,6 +229,9 @@ export class TicketingMock {
     if (status !== 'ended') {
       event.sale_ends_at = iso(Date.now())
       event.version += 1
+      for (const order of this.orders) {
+        if (order.event.id === id) order.event.sale_ends_at = event.sale_ends_at
+      }
     }
     return this.eventContent(event)
   }
@@ -213,11 +304,16 @@ export class TicketingMock {
   }
 
   listOrders(user: User, eventId: number | null, statuses: string[]): OrderContent[] {
+    return this.listAllOrders(user.id, eventId, statuses)
+  }
+
+  /** `userId` 為 `null` 時不限使用者。角色由 handlers 檢查。 */
+  listAllOrders(userId: number | null, eventId: number | null, statuses: string[]): OrderContent[] {
     this.releaseExpired()
     return this.orders
       .filter(
         (order) =>
-          order.user.id === user.id &&
+          (userId === null || order.user.id === userId) &&
           (eventId === null || order.event.id === eventId) &&
           (statuses.length === 0 || statuses.includes(order.status)),
       )
@@ -404,8 +500,57 @@ export class TicketingMock {
   }
 }
 
+/** 建立者被改為 Viewer 後不再具有建立者的權限，也看不到自己的草稿。 */
+function canManage(user: User, event: EventFields): boolean {
+  return user.role === 'admin' || (user.role === 'user' && event.created_by === user.id)
+}
+
 function canSee(user: User, event: EventFields): boolean {
-  return event.status === 'published' || user.role === 'admin' || event.created_by === user.id
+  return event.status === 'published' || canManage(user, event)
+}
+
+function parseBody(body: Record<string, unknown>, isUpdate: boolean): Record<string, unknown> {
+  const { content, errors } = parseEventBody(body, isUpdate)
+  if (errors.length > 0) throw new Rejection(422, 'validation_failed', { fields: errors })
+  return content
+}
+
+function ensureVersion(event: MockEvent, version: unknown): void {
+  if (event.version !== version) {
+    throw new Rejection(409, 'version_conflict', { current_version: event.version })
+  }
+}
+
+/** 只修改其中一個時間時，與另一個既有的時間比較。 */
+function ensureSalePeriod(event: MockEvent, fields: Partial<EventBody>): void {
+  const { sale_starts_at, sale_ends_at } = fields
+  if (sale_starts_at === undefined && sale_ends_at === undefined) return
+  const starts = Date.parse(sale_starts_at ?? event.sale_starts_at)
+  const ends = Date.parse(sale_ends_at ?? event.sale_ends_at)
+  if (ends > starts) return
+  throw new Rejection(422, 'validation_failed', {
+    fields: [
+      sale_ends_at === undefined
+        ? { field: 'sale_starts_at', message: '必須早於售票結束時間' }
+        : { field: 'sale_ends_at', message: '必須晚於開賣時間' },
+    ],
+  })
+}
+
+/** 代碼相同的保留座位與順序，新增的排在最後（E14）。 */
+function replaceZones(event: MockEvent, zones: Zone[]): void {
+  const codes = zones.map(({ zone_code }) => zone_code)
+  if (event.seats.some((seat) => !codes.includes(seat.zone_code))) {
+    throw new Rejection(409, 'zone_has_seats')
+  }
+  const existing = event.zones.filter(({ zone_code }) => codes.includes(zone_code))
+  const priceOf = new Map(zones.map(({ zone_code, price }) => [zone_code, price]))
+  event.zones = [
+    ...existing.map((zone) => ({ ...zone, price: priceOf.get(zone.zone_code) ?? zone.price })),
+    ...zones
+      .filter(({ zone_code }) => !existing.some((zone) => zone.zone_code === zone_code))
+      .map((zone) => ({ ...zone, rows: [] })),
+  ]
 }
 
 function saleStatus(event: Pick<EventFields, 'status' | 'sale_starts_at' | 'sale_ends_at'>): SaleStatus {

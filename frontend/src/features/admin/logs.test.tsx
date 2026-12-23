@@ -76,6 +76,8 @@ test('格式不正確與查詢失敗時說明原因', async () => {
   const { user } = renderApp('/admin/logs')
   await search(user, '編號')
   expect(await screen.findByRole('alert')).toHaveTextContent('格式不正確')
+  // 可直接以鍵盤修正
+  expect(screen.getByRole('searchbox', { name: '請求編號' })).toHaveFocus()
   server.use(http.get(api('/admin/logs'), () => errorResponse(403, 'something_new')))
   await search(user, 'abc-123')
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('系統發生錯誤'))

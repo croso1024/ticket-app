@@ -9,7 +9,7 @@ import { createContext, useContext } from 'react'
 
 import { getMe, logIn, logOut } from '@/api/auth'
 import { hasCode } from '@/api/errors'
-import type { User } from '@/api/types'
+import type { EventContent, User } from '@/api/types'
 import { reloadAt } from '@/shared/navigation'
 
 const SESSION_KEY = ['session'] as const
@@ -91,5 +91,18 @@ export function useUser(): User {
 /** Viewer 只能瀏覽，查詢自己的訂單會得到 `forbidden`。 */
 export const canBuy = (user: User) => user.role !== 'viewer'
 
-/** 監控、使用者管理與日誌查詢只開放 Admin（M1）。 */
+/** 監控、使用者管理、日誌查詢與所有人的訂單只開放 Admin。 */
 export const isAdmin = (user: User) => user.role === 'admin'
+
+/** Viewer 只能瀏覽，不可建立活動。 */
+export const canCreateEvent = (user: User) => user.role !== 'viewer'
+
+/** 修改、發布、刪除活動與匯入座位。建立者被改為 Viewer 後即不可使用，因此不可只比對編號。 */
+export const canManageEvent = (user: User, event: Pick<EventContent, 'created_by'>) =>
+  isAdmin(user) || (user.role === 'user' && user.id === event.created_by)
+
+/** 匯出報表。Viewer 只限已發布的活動；看不到草稿，因此通常不會遇到。 */
+export const canExportReports = (
+  user: User,
+  event: Pick<EventContent, 'created_by' | 'status'>,
+) => canManageEvent(user, event) || (user.role === 'viewer' && event.status === 'published')

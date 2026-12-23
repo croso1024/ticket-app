@@ -1,10 +1,12 @@
 import { bypass, type AnyHandler } from 'msw'
 import { setupWorker } from 'msw/browser'
 
-import type { User } from '@/api/types'
+import type { EventContent, User } from '@/api/types'
 
 import { AdminMock } from './admin'
+import { ImportsMock } from './imports'
 import { MonitoringMock } from './monitoring'
+import { ReportsMock } from './reports'
 import { SeatStreamMock } from './seatHandlers'
 import { regularZone, TicketingMock } from './ticketing'
 import { eventHandlers, orderHandlers } from './ticketingHandlers'
@@ -13,6 +15,12 @@ import { eventHandlers, orderHandlers } from './ticketingHandlers'
 async function currentUser(): Promise<User | null> {
   const response = await fetch(bypass(new URL('/api/v1/auth/me', window.location.origin)))
   return response.ok ? ((await response.json()) as User) : null
+}
+
+/** 不使用 bypass：同時指定 `events` 時，活動也必須來自 mock。 */
+async function findEvent(_: User, id: number): Promise<EventContent | null> {
+  const response = await fetch(`/api/v1/events/${id}`)
+  return response.ok ? ((await response.json()) as EventContent) : null
 }
 
 const mock = new TicketingMock()
@@ -79,6 +87,14 @@ const DOMAINS: Record<string, () => AnyHandler[]> = {
     Object.assign(window, { mockSeats: stream, mockTicketing: mock })
     return stream.handlers
   },
+  // 座位寫入 mock 的活動，因此必須同時指定 `events`
+  imports: () => {
+    const imports = new ImportsMock(currentUser, mock)
+    setInterval(() => imports.advance(), 500)
+    // 在瀏覽器的 console 重現特定的狀態，例如 mockImports.addJob({ event_id: 4, status: 'running', phase: 'validating' })
+    Object.assign(window, { mockImports: imports })
+    return imports.handlers
+  },
   admin: () => new AdminMock(currentUser).handlers,
   monitoring: () => {
     const monitoring = new MonitoringMock(currentUser)
@@ -86,6 +102,13 @@ const DOMAINS: Record<string, () => AnyHandler[]> = {
     // 在瀏覽器的 console 切換畫面，例如 mockMonitoring.scene = 'stale'
     Object.assign(window, { mockMonitoring: monitoring })
     return monitoring.handlers
+  },
+  reports: () => {
+    const reports = new ReportsMock(currentUser, findEvent)
+    setInterval(() => reports.advance(), 200)
+    // 在瀏覽器的 console 修改內容，例如 mockReports.jobs[0].expires_at = new Date().toISOString()
+    Object.assign(window, { mockReports: reports })
+    return reports.handlers
   },
 }
 

@@ -261,7 +261,7 @@ async def add_export(sql: asyncpg.Connection, seconds: float, *, finished: bool 
 async def test_stalled_task(
     checker, sql, task: str, add: Callable[[asyncpg.Connection, float], Awaitable[object]]
 ):
-    """等待 7 秒時正常，超過 10 秒時告警，且只針對停滯的工作。"""
+    """等待 7 秒時正常，超過門檻時告警，且只針對停滯的工作。"""
     await add(sql, 7)
     await checker.check()
     assert await read_active(sql) == {}
@@ -272,6 +272,21 @@ async def test_stalled_task(
     [(alert, seconds)] = (await read_active(sql)).items()
     assert alert == ("background_stalled", task)
     assert 60 <= seconds < 65
+
+
+async def test_refund_that_failed_once(checker, sql):
+    """退款失敗一次後約 10 秒重試，不可告警（M11）。其他工作的門檻不受影響。"""
+    await add_pending_refund(sql, 25)
+    await checker.check()
+    assert await read_active(sql) == {}
+    await add_pending_refund(sql, 32)
+    await add_overdue_order(sql, 12)
+    await checker.check()
+    rows = await sql.fetch("SELECT target, threshold FROM alerts")
+    assert {row["target"]: row["threshold"] for row in rows} == {
+        "refund_payments": 30,
+        "release_expired_orders": 10,
+    }
 
 
 async def test_overdue_order_that_was_processed(checker, sql):
@@ -340,11 +355,13 @@ async def test_thresholds_follow_the_settings(database_url, sql, now):
     late = await add_orders(sql, event_id, 5, "expired")
     await add_payments(sql, late, "refunded", succeeded_at=1, refund_requested_at=1)
     await add_overdue_order(sql, 60)
+    await add_pending_refund(sql, 60)
     loose = {
         "alert_error_rate_percent": 5,
         "alert_latency_ms": 1000,
         "alert_late_payment_rate_percent": 100,
         "alert_background_delay_seconds": 120,
+        "alert_refund_delay_seconds": 120,
     }
     async with running_checker(database_url, **loose) as checker:
         await checker.check()
@@ -356,17 +373,19 @@ async def test_thresholds_follow_the_settings(database_url, sql, now):
         "alert_purchase_failure_rate_percent": 49.5,
         "alert_late_payment_rate_percent": 99,
         "alert_background_delay_seconds": 30,
+        "alert_refund_delay_seconds": 45,
     }
     async with running_checker(database_url, **strict) as checker:
         await checker.check()
-    rows = await sql.fetch("SELECT rule, threshold FROM alerts")
+    rows = await sql.fetch("SELECT rule, target, threshold FROM alerts")
     # 記錄當時的門檻，單位與數值相同
-    assert {row["rule"]: row["threshold"] for row in rows} == {
-        "error_rate": 0.045,
-        "latency_p95": 200,
-        "purchase_failure_rate": 0.495,
-        "late_payment_rate": 0.99,
-        "background_stalled": 30,
+    assert {(row["rule"], row["target"]): row["threshold"] for row in rows} == {
+        ERRORS: 0.045,
+        LATENCY: 200,
+        ("purchase_failure_rate", f"event:{event_id}"): 0.495,
+        LATE_PAYMENTS: 0.99,
+        ("background_stalled", "release_expired_orders"): 30,
+        ("background_stalled", "refund_payments"): 45,
     }
 
 

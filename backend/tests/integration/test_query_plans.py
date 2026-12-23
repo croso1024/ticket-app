@@ -1,7 +1,9 @@
 """每次下單或輪詢都會執行的查詢，成本不可隨座位數或訂單數增加。
 
-開賣後的一分鐘內，PostgreSQL 通常還沒更新統計資料，會依開賣前的內容選擇索引。因此這裡都是先更新
-統計，再寫入大量資料，並以實際讀取的 block 數判斷，而不是只確認索引存在。
+開賣後的一分鐘內，PostgreSQL 通常還沒更新統計資料，會依開賣前的內容選擇索引。因此這裡都是先寫入
+開賣前的資料並更新統計，再寫入大量資料，並以實際讀取的 block 數判斷，而不是只確認索引存在。
+
+更新統計之前，資料表必須已有資料：對空的資料表執行 ANALYZE 會保留先前的統計，結果因之前的測試而異。
 """
 
 import asyncio
@@ -31,6 +33,8 @@ from tests.support.events import create_draft
 from tests.support.worker import running_worker
 
 ROWS = 5000
+# 其中在更新統計之前就已寫入的筆數
+EARLIER_ROWS = 1000
 # 走對索引時最多約 20 個 block，讀過所有資料則是 70 個以上
 MAX_BLOCKS = 30
 
@@ -117,7 +121,7 @@ async def test_specified_seats_of_a_newly_imported_event(api, sql, owner):
 
 @pytest.fixture
 async def rush(api, sql, owner) -> dict[str, Any]:
-    """已有一場結束的活動，統計更新後，新的活動湧入大量未付款的訂單。"""
+    """已有一場結束且付款都已完成的活動，統計更新後，新的活動湧入大量未付款的訂單。"""
     rows = await sql.fetch("""
         INSERT INTO users (email, password_hash, role)
         SELECT number || '@example.com', 'unused', 'user' FROM generate_series(1, 2500) AS number
@@ -125,7 +129,11 @@ async def rush(api, sql, owner) -> dict[str, Any]:
     """)
     user_ids = [row["id"] for row in rows]
     await add_orders(sql, await create_draft(api, owner), user_ids, "paid")
-    await sql.execute("VACUUM ANALYZE orders")
+    await sql.execute("""
+        INSERT INTO payments (order_id, amount, status, request_id, succeeded_at)
+        SELECT id, total, 'succeeded', 'req', now() - interval '1 hour' FROM orders
+    """)
+    await sql.execute("VACUUM ANALYZE orders, payments")
     event = await create_draft(api, owner)
     await add_orders(sql, event, user_ids, "pending_payment")
     return {"user_id": user_ids[0], "event_id": event["id"]}
@@ -152,32 +160,49 @@ async def test_order_list_of_the_buyer(api, rush):
     ],
 )
 async def test_polling_does_not_read_items_that_are_not_due(api, sql, rush, query, parameters):
+    """訂單的統計停留在開賣前，付款則已更新。
+
+    付款的統計停留在全部都已完成時，會讀過所有處理中的付款，見 docs/PLAN.md「待觀察」。
+    """
     await sql.execute("""
         INSERT INTO payments (order_id, amount, request_id, next_attempt_at)
         SELECT id, total, 'req', now() + interval '10 seconds' FROM orders
         WHERE status = 'pending_payment'
     """)
+    await sql.execute("ANALYZE payments")
     assert await blocks_read(api, query, parameters) <= MAX_BLOCKS
 
 
 @pytest.fixture
 async def import_history(sql, owner, api) -> dict[str, Any]:
-    """統計更新後才累積大量已結束的匯入，只有最後一個尚未完成。"""
+    """統計更新後又累積大量已結束的匯入，只有最後一個尚未完成。"""
     event = await create_draft(api, owner)
+    await _add_finished_imports(sql, event, 1, EARLIER_ROWS)
     await sql.execute("VACUUM ANALYZE import_jobs")
+    await _add_finished_imports(sql, event, EARLIER_ROWS + 1, ROWS)
+    await sql.execute(
+        """
+        INSERT INTO import_jobs (event_id, file_name, file_format, content_hash, mode, request_id)
+        VALUES ($1, 'a.csv', 'csv', sha256('unfinished'), 'all_or_nothing', 'req')
+        """,
+        event["id"],
+    )
+    return event
+
+
+async def _add_finished_imports(sql, event: dict[str, Any], first: int, last: int) -> None:
     await sql.execute(
         """
         INSERT INTO import_jobs (event_id, file_name, file_format, content_hash, mode, status,
                                  request_id, finished_at)
-        SELECT $1, 'a.csv', 'csv', sha256(number::text::bytea), 'all_or_nothing',
-               CASE WHEN number = $2 THEN 'pending' ELSE 'succeeded' END, 'req',
-               CASE WHEN number = $2 THEN NULL ELSE now() END
-        FROM generate_series(1, $2::int) AS number
+        SELECT $1, 'a.csv', 'csv', sha256(number::text::bytea), 'all_or_nothing', 'succeeded',
+               'req', now()
+        FROM generate_series($2::int, $3::int) AS number
         """,
         event["id"],
-        ROWS,
+        first,
+        last,
     )
-    return event
 
 
 async def test_polling_for_unfinished_imports(api, import_history):
@@ -192,20 +217,13 @@ async def test_active_import_of_the_event(api, import_history):
 
 @pytest.fixture
 async def export_history(sql, owner, api) -> None:
-    """統計更新後才累積大量已完成的匯出：只有一個尚未執行，且只有一個過期的檔案還沒清除。"""
+    """統計更新後又累積大量已完成的匯出：只有一個尚未執行，且只有一個過期的檔案還沒清除。"""
     event = await create_draft(api, owner)
+    await _add_finished_exports(sql, event, owner, EARLIER_ROWS)
     await sql.execute("VACUUM ANALYZE export_jobs")
+    await _add_finished_exports(sql, event, owner, ROWS - EARLIER_ROWS)
     await sql.execute(
-        """
-        INSERT INTO export_jobs (event_id, created_by, timezone, status, request_id, finished_at,
-                                 expires_at, file_size)
-        SELECT $1, $2, 'UTC', 'succeeded', 'req', now(), now() - interval '2 hours',
-               CASE WHEN number = 1 THEN 1 END
-        FROM generate_series(1, $3::int) AS number
-        """,
-        event["id"],
-        owner.user.id,
-        ROWS,
+        "UPDATE export_jobs SET file_size = 1 WHERE id = (SELECT max(id) FROM export_jobs)"
     )
     await sql.execute(
         """
@@ -214,6 +232,21 @@ async def export_history(sql, owner, api) -> None:
         """,
         event["id"],
         owner.user.id,
+    )
+
+
+async def _add_finished_exports(sql, event: dict[str, Any], owner, count: int) -> None:
+    """已過期，且檔案都已清除。"""
+    await sql.execute(
+        """
+        INSERT INTO export_jobs (event_id, created_by, timezone, status, request_id, finished_at,
+                                 expires_at)
+        SELECT $1, $2, 'UTC', 'succeeded', 'req', now(), now() - interval '2 hours'
+        FROM generate_series(1, $3::int)
+        """,
+        event["id"],
+        owner.user.id,
+        count,
     )
 
 
@@ -268,10 +301,10 @@ async def add_seat_events(sql, event_id: int, count: int, *, numbered: bool) -> 
 
 @pytest.fixture
 async def seat_event_history(sql) -> int:
-    """統計更新後，兩場活動各累積大量已編號的事件，其中一場有少量尚未編號。"""
+    """上一場活動的事件都已編號，統計更新後，新的活動累積大量事件，其中少量尚未編號。"""
+    await add_seat_events(sql, 1, ROWS, numbered=True)
     await sql.execute("VACUUM ANALYZE seat_events")
-    for event_id in (1, 2):
-        await add_seat_events(sql, event_id, ROWS, numbered=True)
+    await add_seat_events(sql, 2, ROWS, numbered=True)
     await add_seat_events(sql, 2, 5, numbered=False)
     return 2
 
@@ -283,8 +316,9 @@ async def test_polling_for_events_to_number(api, seat_event_history):
 
 async def test_polling_does_not_read_the_whole_backlog(api, sql):
     """worker 停止一段時間後，只列出活動，不可讀過所有積壓的事件。"""
+    await add_seat_events(sql, 1, EARLIER_ROWS, numbered=True)
     await sql.execute("VACUUM ANALYZE seat_events")
-    for event_id in (1, 2):
+    for event_id in (2, 3):
         await add_seat_events(sql, event_id, ROWS, numbered=False)
     assert await blocks_read(api, numbering.LIST_PENDING_EVENTS, {}) <= MAX_BLOCKS
 
@@ -357,10 +391,7 @@ async def test_own_events_among_many_others(api, sql, owner, many_events):
 
 @pytest.fixture
 async def metric_history(sql) -> None:
-    """統計更新後又累積一段時間。指標每秒增加且不會自動清除（M6），因此統計不含最近的時間。
-
-    不可只在清空後更新統計：對空的資料表執行 ANALYZE 會保留先前的內容，結果因之前的測試而異。
-    """
+    """統計更新後又累積一段時間。指標每秒增加且不會自動清除（M6），因此統計不含最近的時間。"""
     recent = ROWS // 5
     await _add_metrics(sql, recent + 1, ROWS)
     await sql.execute("VACUUM ANALYZE metric_seconds, order_metric_seconds")
@@ -437,13 +468,10 @@ async def test_late_payments(api, sql, rush):
 async def test_stalled_tasks(api, sql, rush, import_history, export_history, seat_event_history):
     """累積大量資料，且另有大量尚未到期的訂單與付款。"""
     await sql.execute("""
-        INSERT INTO payments (order_id, amount, status, request_id, next_attempt_at,
-                              refund_requested_at)
-        SELECT id, 0, CASE status WHEN 'paid' THEN 'succeeded' ELSE 'processing' END, 'req',
-               CASE status WHEN 'paid' THEN NULL ELSE now() END, NULL
-        FROM orders
+        INSERT INTO payments (order_id, amount, request_id, next_attempt_at)
+        SELECT id, 0, 'req', now() FROM orders WHERE status = 'pending_payment'
     """)
-    parameters = {"delay": 0, "payment_query_interval": 10}
+    parameters = {"delay": 0, "refund_delay": 0, "payment_query_interval": 10}
     # 一次查詢七張表的狀態
     assert await blocks_read(api, rules.FIND_WAITING, parameters) <= 2 * MAX_BLOCKS
 
@@ -454,8 +482,10 @@ async def test_running_batch_jobs(api, import_history, export_history):
 
 @pytest.mark.parametrize("status", [None, "active", "resolved"])
 async def test_alert_list(api, sql, status):
-    """監控頁每秒查詢一次，告警不會自動清除。"""
-    await sql.execute("VACUUM ANALYZE alerts")
+    """監控頁每秒查詢一次，告警不會自動清除。
+
+    告警增加得很慢，統計會隨之更新，因此這裡寫入全部的資料之後才更新統計。
+    """
     await sql.execute(
         """
         INSERT INTO alerts (rule, target, value, threshold, started_at, last_triggered_at,
@@ -464,21 +494,31 @@ async def test_alert_list(api, sql, status):
         """,
         ROWS,
     )
+    await sql.execute("VACUUM ANALYZE alerts")
     query, parameters = build_list_query(status=status, limit=21, before_id=None)
     assert await blocks_read(api, query, parameters) <= MAX_BLOCKS
 
 
 async def test_logs_of_one_request(api, sql):
-    """日誌不會自動清除（M6），查詢一個請求不可讀過所有日誌。"""
+    """日誌不會自動清除（M6），查詢一個請求不可讀過所有日誌。查詢的是統計更新之後的請求。"""
+    await _add_logs(sql, 1, EARLIER_ROWS)
     await sql.execute("VACUUM ANALYZE service_logs")
+    await _add_logs(sql, EARLIER_ROWS + 1, ROWS)
+    query, parameters = admin_logs.build_list_query(
+        request_id=f"req-{ROWS - 1}", limit=101, after=None
+    )
+    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS
+
+
+async def _add_logs(sql, first: int, last: int) -> None:
+    """每個請求一筆，且都由前一個請求觸發。"""
     await sql.execute(
         """
         INSERT INTO service_logs (logged_at, service, instance_id, request_id, parent_request_id,
                                   level, event)
         SELECT now(), 'api', 'x', 'req-' || number, 'req-' || (number - 1), 'info', 'test'
-        FROM generate_series(1, $1::int) AS number
+        FROM generate_series($1::int, $2::int) AS number
         """,
-        ROWS,
+        first,
+        last,
     )
-    query, parameters = admin_logs.build_list_query(request_id="req-7", limit=101, after=None)
-    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS

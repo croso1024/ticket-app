@@ -1,11 +1,12 @@
-import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
-import { getSeatLayout, getSeatSnapshot, seatStreamUrl } from '@/api/seats'
+import { getSeatSnapshot, seatStreamUrl } from '@/api/seats'
 import type { EventContent, SeatLayout } from '@/api/types'
 import { revalidateSession } from '@/features/auth/session'
 import { refreshOrders } from '@/features/orders/queries'
 
+import { layoutQuery } from './queries'
 import { RESYNC_MAX_DELAY_MS, SeatSync, type SeatStates, type SyncStatus } from './sync/seatSync'
 import { connectWebSocket } from './sync/webSocketStream'
 
@@ -24,14 +25,6 @@ export interface Seats {
   status: SyncStatus
   names: ReadonlyMap<number, SeatName>
 }
-
-/** 發布後座位不再改變；草稿仍可能匯入新座位。 */
-const layoutQuery = (event: EventContent) =>
-  queryOptions({
-    queryKey: ['seats', 'layout', event.id],
-    queryFn: ({ signal }) => getSeatLayout(event.id, signal),
-    staleTime: event.status === 'published' ? Infinity : 0,
-  })
 
 /** 一個活動的座位配置與即時狀態。 */
 export function useSeats(event: EventContent): Seats {

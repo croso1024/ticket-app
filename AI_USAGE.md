@@ -4,8 +4,8 @@
 
 | 工具 | 用途 |
 |---|---|
-| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～10 項的程式碼、測試與壓測腳本，以及前端的操作介面與測試 |
-| Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼；逐一拿掉訂票核心的保護並檢查測試是否失敗；撰寫 `kill -9` 與經由 Gateway 的測試。以瀏覽器操作前端，並獨立審查前端的程式碼與測試；獨立審查即時推送；在獨立的 worktree 實作第 8 項的後端。結果由主要的 agent 讀過並重跑後才採用 |
+| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～10 項的程式碼、測試與壓測腳本，以及前端的操作介面與測試。前端的設計稿 |
+| Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼；逐一拿掉訂票核心的保護並檢查測試是否失敗；撰寫 `kill -9` 與經由 Gateway 的測試。以瀏覽器操作前端，並獨立審查前端的程式碼與測試；獨立審查即時推送；在獨立的 worktree 實作第 8 項的後端，以及活動管理、座位匯入與訂單管理的畫面；實作報表的畫面；繪製設計稿。結果由主要的 agent 讀過並重跑後才採用 |
 
 ## AI 產生的程式碼錯誤
 
@@ -71,3 +71,32 @@
 | 56 | `frontend/src/features/monitoring/monitoring.test.tsx` | 「告警無法更新時標示中斷」的測試以撥動時鐘代替等待，但撥動的瞬間，正常更新的指標也會短暫顯示為中斷。拿掉對告警更新時間的檢查後，測試仍然通過 | 逐一改壞 8 項保護後重跑測試，只有這一項沒有失敗 | 等待所有端點都更新過一次後才檢查。改壞後會失敗 | 提交前修正 |
 | 57 | `backend/app/api/app.py` 的監控專用連線 | 這是設計的決定，但沒有任何測試。改為與搶票共用連線池後，相關的 67 項測試全部通過 | 合併前由另一個 Agent 獨立 review，另外改壞 16 項保護，只有這一項沒有失敗 | 新增測試：占用連線池的所有連線時，指標與告警仍須寫入。改壞後會失敗 | 合併前修正 |
 | 58 | `backend/app/modules/monitoring/metrics.py` 的說明 | 寫明「滿載時仍可查看」，但登入的檢查仍使用共用的連線池，連線池占滿時兩個端點都回覆 503 | 同一次 review 追蹤端點使用的連線後，以占滿的連線池實測 | 更正說明，並於 `DESIGN.md` 列為已知限制 | 合併前修正 |
+| 59 | `backend/app/modules/monitoring/rules.py` 的 `FIND_WAITING` | 將退款的門檻改為另一個參數時，以 `CASE` 選擇兩個參數，只在外層轉換型別。PostgreSQL 因此將參數視為文字，查詢固定失敗，所有「背景工作停滯」的告警都不會觸發 | 修改後執行既有的告警測試，兩項併發測試失敗 | 在 `CASE` 內分別轉換每個參數的型別 | 提交前修正 |
+| 60 | `frontend/src/features/events/EventPage.tsx` 與 `events.test.tsx` | 把「提前結束售票」移入「可匯出報表」的區塊後，原有的「只有 Admin 看得到」測試不再有作用：測試的使用者連外層的條件都不符合，拿掉內層的權限判斷仍會通過 | 獨立 review 的 sub-agent 逐一改壞程式後重跑測試，並與修改前的版本比較 | 改以 Viewer 與活動建立者測試，先確認看得到「報表」按鈕。改壞後會失敗 | 提交前修正 |
+| 61 | `frontend/src/features/reports/` 的查詢與確認視窗 | 只處理了單一操作，沒有考慮操作重疊或失敗之後的情況：列表更新失敗後不再查詢，一直停在過時的內容；確認能否下載的期間按下其他按鈕，失敗的原因不會顯示；「載入更多」會被開始匯出取消；取消刪除後鍵盤的 focus 遺失 | 獨立 review 的 sub-agent 以延遲與失敗的回應，以及真正的瀏覽器重現 | 失敗後繼續查詢；檢查期間不清除結果；被取消的「載入更多」重新送出；關閉時保留視窗元件。每一項都新增測試，並確認改壞後會失敗 | 提交前修正 |
+| 62 | `frontend/src/features/seats/` 的座位配置快取 | 只在自己按下「發布」時讓快取失效。由其他人發布時，先看過草稿的分頁會一直使用當時的內容，活動頁永遠顯示沒有座位 | 兩個獨立 review 的 sub-agent 各自以測試重現 | 快取的 key 加入活動的狀態，與由誰發布無關 | 提交前修正 |
+| 63 | `frontend/src/features/events/editor/ZoneInputs.tsx` | 票價輸入無法解析的文字時，元件不會通知改變，因此儲存先前輸入的部分數字，例如 `28o0` 會存成 28 元，沒有提示 | 獨立 review 的 sub-agent 在瀏覽器逐字輸入 | 保留輸入的原文，由欄位驗證提示錯誤 | 提交前修正 |
+| 64 | `frontend/src/features/orders/OrderPanel.tsx` | 代為取消的確認視窗開啟期間不更新訂單。購買人在這段時間付款成功時，Admin 依「座位會釋出」的說明按下確定，實際上會全額退款 | 獨立 review 的 sub-agent 追蹤後端的取消規則，並以真正的 API 重現 | 送出前先查詢最新狀態，與確認時不同就不送出，說明原因後重新確認。仍有極小的空窗，列於 `DESIGN.md` U28 | 提交前修正 |
+| 65 | `frontend/src/features/events/eventNew.test.tsx` | 「自行輸入的分類不會被選項取代」的測試沒有作用：測試工具送出的按鍵沒有 `keyCode`，選單不會處理。實際上輸入「音樂」後按 Enter 會變成「音樂節」 | 獨立 review 的 sub-agent 在瀏覽器操作，修正時再找出測試無法重現的原因 | 選單開啟時不讓元件處理 Enter 與 Tab；測試改為送出帶有 `keyCode` 的按鍵，改壞後會失敗 | 提交前修正 |
+| 66 | `frontend/src/features/admin/EditUserModal.tsx` | 重新啟用已停用的使用者時，仍提醒「此使用者會立即登出」，但該使用者原本就無法登入 | 依現有畫面補繪設計稿時，逐一列出每個狀態而發現 | 只在使用者原本為啟用時提醒，並新增測試 | `6c8bac1` |
+| 67 | `frontend/src/features/imports/queries.ts` | 上傳沒有收到回應時，以「較新、檔名與模式相同」推測是自己剛建立的匯入，並顯示匯入成功。其他人剛好匯入同名但內容不同的檔案時，自己的檔案其實沒有上傳，發布後也無法補匯入 | 兩個獨立 review 的 sub-agent 各自重現，其中一個使用真正的 API | 移除推測，保留錯誤與檔案，由使用者重送。後端以內容判斷重複，重送不會重複匯入 | 提交前修正 |
+| 68 | `frontend/src/features/imports/ImportSection.tsx` | 上傳完成時一律將 focus 移到結果。大檔案需要數分鐘，使用者此時若正在編輯標題，輸入到一半的文字會遺失 | 獨立 review 的 sub-agent 以真正的 API 延遲上傳，同時輸入 50 個字元，只收到 22 個 | 只在 focus 位於匯入區塊內，或原本的按鈕消失時才移動 | 提交前修正 |
+| 69 | `frontend/src/features/imports/ImportSection.tsx` | 活動發布後，先前的上傳錯誤取代「活動已發布，不能再匯入座位」，要求使用者再試，但畫面上已沒有重試的按鈕 | 獨立 review 的 sub-agent 以真正的 API 重現 | 發布後一律說明不能再匯入，只另外顯示因已發布而被拒絕的錯誤 | 提交前修正 |
+| 70 | `frontend/src/app/Layout.tsx` | 有未儲存的輸入時按「登出」，先送出登出的請求，之後才由瀏覽器詢問是否離開。選擇留下時憑證已經失效，按下儲存後輸入全部遺失 | 合併後，獨立 review 的 sub-agent 檢查各頁面的互動，並在瀏覽器重現 | 登出之前先以相同的視窗確認，同意後才送出 | `997d4d2` |
+| 71 | `frontend/src/features/events/EventManagePage.tsx` | 關閉發布與刪除的確認視窗後，鍵盤的 focus 遺失。與第 61 項是相同的錯誤，但報表修正後沒有檢查其他畫面 | 合併後，獨立 review 的 sub-agent 以鍵盤操作 | 關閉後將 focus 移回原本的按鈕 | `bcbd53f` |
+| 72 | `frontend/src/features/events/queries.ts` | 刪除活動後回到列表，仍先顯示已刪除的活動；列表更新失敗時會一直留著，也沒有說明。原有的測試直接開啟管理頁，沒有列表的快取，因此沒有發現 | 合併後，獨立 review 的 sub-agent 延遲並中斷列表的回應 | 刪除後清除列表的快取，更新失敗時顯示原因；測試改為由列表進入 | `b27b66b` |
+| 73 | `frontend/src/features/events/editor/EditorNoticeBox.tsx` | 編輯衝突後套用完原本的輸入，提示仍寫「目前顯示的是最新的內容」，但表單其實是尚未儲存的輸入 | 驗收的 sub-agent 以真正的 API 走完流程並檢查截圖 | 有尚未儲存的變更時改用另一段說明 | `8f9e862` |
+| 74 | `frontend/src/features/events/PurchasePanel.tsx` | 切換到系統配位後，仍顯示先前自選的座位「剛被其他人鎖定，請重新選擇」，且無法消除 | 驗收的 sub-agent 以兩位買家同時購票 | 只在自己選位時顯示 | `1b64847` |
+| 75 | `frontend/src/features/events/eventNew.test.tsx` | 測試逐字輸入整個表單，每個字都重新繪製，單獨執行時正常，但與後端的測試及其他工作同時執行時超過 15 秒而失敗，並影響之後的測試 | 以一行指令執行全部測試時失敗 10 項 | 改為貼上，並放寬時間上限 | `fd44823` |
+| 76 | `backend/tests/integration/test_query_plans.py` | 多個測試先對清空的資料表執行 `VACUUM ANALYZE`，再寫入資料，以為統計代表「沒有資料」。PostgreSQL 對空的資料表執行 ANALYZE 會保留先前的統計，因此結果由之前的測試與 autovacuum 決定。相同的錯誤先前在指標的測試修正過，當時只寫在該處的註解，沒有檢查其他測試；`payments` 則從未更新統計，掩蓋了開賣初期會讀過所有處理中付款的情況 | 執行全部測試時 `test_alert_list` 失敗 2 項。之後在每個測試之前刻意留下 4 種舊統計，另外找出日誌、匯出與付款輪詢共 3 項 | 更新統計之前一律先寫入開賣前的資料，並以相同的 4 種舊統計確認讀取的 block 數都相同，移除索引後仍會失敗。付款輪詢的限制記錄於 `docs/PLAN.md`「待觀察」 | `a7b1fbf` |
+| 77 | `frontend/src/features/events/queries.ts` 的 `useDeleteEvent` | 修正第 72 項時，將更新列表的責任全部移到管理頁。刪除進行中按上一頁離開時，管理頁已不存在，列表一直顯示已刪除的活動。修正一個問題時引入了另一個 | 獨立 review 的 sub-agent 以測試重現，並確認只還原該次修正後就會通過 | 刪除成功後一律更新列表，不依賴頁面仍存在 | `88549ac` |
+| 78 | `EventManagePage.tsx`、`OrderPanel.tsx`，以及 4 個頁面的搜尋輸入框 | 鍵盤的 focus 遺失，與第 61、71 項相同。第 71 項只修正「返回編輯」，漏掉查看最新版本與發布成功；搜尋的輸入框以 `key` 重新建立，按下 Enter 後就失去 focus；取消訂單的確認也一樣 | 獨立 review 的 sub-agent 以測試重現。輸入框只回報了訂單管理一處，修正時搜尋相同的寫法，另外找到活動列表、使用者與日誌查詢 | 發布後沒有按鈕時移到標題；輸入框改為共用的 `SearchInput`；確認開啟與關閉時移動 focus | `0348d1f`、`b27da11`、`90967b0` |
+| 79 | `frontend/src/features/events/PurchasePanel.tsx` | 修正第 74 項時只處理了由即時更新得知的情況。下單失敗後切換到系統配位，仍顯示自選座位被鎖定的說明 | 獨立 review 的 sub-agent 以測試重現 | 座位不足的說明只在相同的選位方式顯示，其他錯誤不受影響 | `62cf34e` |
+| 80 | `frontend/src/features/events/EventsPage.tsx` | 改變篩選期間沿用先前的列表，但 `dataUpdatedAt` 屬於新的查詢，值為 0。計算出的時間差多了五十多年，販售中的活動短暫顯示為售票結束 | 獨立 review 的 sub-agent 以測試重現 | 沿用先前的列表時，也沿用先前的時間差 | `f17d694` |
+| 81 | `frontend/src/features/events/editor/LeaveGuard.tsx` | 假設不再需要詢問的原因一定是上傳結束。詢問期間儲存成功時，沒有上傳檔案的使用者會看到「上傳已經結束」 | 獨立 review 的 sub-agent 以測試重現 | 改為不提及原因的說明 | `d438a40` |
+| 82 | `frontend/src/features/events/EventManagePage.tsx` | 載入最新版本期間可以開啟發布視窗，載入完成後直接換成使用者沒有看過的版本，確認後就會發布，且無法復原 | 獨立 review 的 sub-agent 以測試重現 | 載入期間停用「發布活動」 | `264cfde` |
+| 83 | `frontend/src/features/events/queries.ts` 的 `useManageAction` | 以全域的狀態忽略重複的操作，按鈕卻只看目前元件的狀態。儲存期間離開再回來，按下「儲存變更」沒有任何反應 | 獨立 review 的 sub-agent 以測試重現 | 按鈕的狀態也以全域的操作判斷 | `406b4b7` |
+| 84 | `frontend/src/features/admin/AdminOrdersPage.tsx` | 以為 `setSearchParams` 的函式形式會累加。輸入使用者編號後直接清除另一個條件時，兩次修改在同一個事件內發生，後者蓋掉前者：畫面顯示編號 42，列出的卻是所有人的訂單 | 獨立 review 的 sub-agent 以測試重現 | 自行保留最新的參數 | `d877952` |
+| 85 | `frontend/src/features/reports/ExportForm.tsx` | 以送出當時的數量判斷「已達上限」是否過時。送出時列表還沒載入，或匯出由其他裝置建立時數量為 0，因此說明不會消失 | 獨立 review 的 sub-agent 以測試重現 | 改為與送出後看過的最大數量比較 | `8ed0a19` |
+| 86 | `frontend/src/features/imports/ImportResult.tsx` | 重送得到的匯入之後因系統錯誤而失敗時，同時顯示「相同的檔案只會執行一次」與「請重新上傳相同的檔案」 | 獨立 review 的 sub-agent 以測試重現 | 因系統錯誤而失敗時不顯示前者 | `635aa50` |
+| 87 | `frontend/src/features/` 的測試 | 多項保護改壞後測試仍全部通過。例如管理頁不檢查權限時，匯入區塊剛好顯示相同的「沒有權限」文字；開賣時改為等待後端才開放，測試仍會通過 | 獨立 review 的 sub-agent 逐一改壞約 200 處後執行測試 | 補上測試，並確認改壞後會失敗 | `df81d31`、`407759e` |

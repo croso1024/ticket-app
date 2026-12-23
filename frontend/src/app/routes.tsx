@@ -4,15 +4,20 @@ import { Navigate, type RouteObject } from 'react-router'
 import { ApiError } from '@/api/errors'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
+import { AdminOrdersPage } from '@/features/admin/AdminOrdersPage'
 import { LogsPage } from '@/features/admin/LogsPage'
 import { UsersPage } from '@/features/admin/UsersPage'
 import { RequireAdmin } from '@/features/auth/RequireAdmin'
 import { RequireBuyer } from '@/features/auth/RequireBuyer'
 import { RequireLogin } from '@/features/auth/RequireLogin'
+import { RequireOrganizer } from '@/features/auth/RequireOrganizer'
+import { EventManagePage } from '@/features/events/EventManagePage'
+import { EventNewPage } from '@/features/events/EventNewPage'
 import { EventPage } from '@/features/events/EventPage'
 import { EventsPage } from '@/features/events/EventsPage'
 import { OrderPage } from '@/features/orders/OrderPage'
 import { OrdersPage } from '@/features/orders/OrdersPage'
+import { ReportsPage } from '@/features/reports/ReportsPage'
 import { PageError, PageLoading } from '@/shared/PageState'
 
 import { Layout } from './Layout'
@@ -39,6 +44,14 @@ export const routes: RouteObject[] = [
               { path: '/', element: <Navigate to="/events" replace /> },
               { path: '/events', element: <EventsPage /> },
               { path: '/events/:eventId', element: <EventPage /> },
+              { path: '/events/:eventId/reports', element: <ReportsPage /> },
+              {
+                element: <RequireOrganizer />,
+                children: [
+                  { path: '/events/new', element: <EventNewPage /> },
+                  { path: '/events/:eventId/manage', element: <EventManagePage /> },
+                ],
+              },
               {
                 element: <RequireBuyer />,
                 children: [
@@ -57,6 +70,7 @@ export const routes: RouteObject[] = [
                       </Suspense>
                     ),
                   },
+                  { path: '/admin/orders', element: <AdminOrdersPage /> },
                   { path: '/admin/users', element: <UsersPage /> },
                   { path: '/admin/logs', element: <LogsPage /> },
                 ],

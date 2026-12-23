@@ -25,15 +25,17 @@ CHECK_INTERVAL_SECONDS = 1.0
 SAVE_FIRINGS = """
     INSERT INTO alerts (rule, target, event_id, event_title, value, threshold,
                         started_at, last_triggered_at)
-    SELECT :rule, target, event_id, event_title, value, :threshold, now(), now()
+    SELECT :rule, target, event_id, event_title, value, coalesce(threshold, :threshold),
+           now(), now()
     FROM jsonb_to_recordset(CAST(:firings AS jsonb)) AS item (
-        target text, event_id bigint, event_title text, value double precision
+        target text, event_id bigint, event_title text, value double precision,
+        threshold double precision
     )
     ORDER BY target
     ON CONFLICT (rule, target) WHERE resolved_at IS NULL DO UPDATE
     SET last_triggered_at = EXCLUDED.last_triggered_at, value = EXCLUDED.value,
         threshold = EXCLUDED.threshold
-    RETURNING id, target, value, xmax = 0 AS is_new
+    RETURNING id, target, value, threshold, xmax = 0 AS is_new
 """
 # 其他副本正在更新的告警代表仍在觸發，略過即可
 RESOLVE = """
@@ -102,7 +104,7 @@ async def _save(
                 rule=rule.name,
                 target=alert.target,
                 value=alert.value,
-                threshold=rule.threshold,
+                threshold=alert.threshold,
             )
 
 

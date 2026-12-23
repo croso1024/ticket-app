@@ -17,6 +17,9 @@ from app.outcome import payment_status
 from app.signature import SIGNATURE_HEADER, sign
 
 MAX_CONCURRENT_CALLBACKS = 100
+# httpx 每次開始與結束請求都會掃描所有連線，成本約為閒置連線數的平方。保留太多時，平台停頓後恢復，
+# CPU 會耗在掃描而無法消化積壓的回呼
+MAX_IDLE_CONNECTIONS = 20
 CALLBACK_TIMEOUT_SECONDS = 5.0
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -40,7 +43,7 @@ def create_http_client(transport: httpx.AsyncBaseTransport | None = None) -> htt
         timeout=CALLBACK_TIMEOUT_SECONDS,
         limits=httpx.Limits(
             max_connections=MAX_CONCURRENT_CALLBACKS,
-            max_keepalive_connections=MAX_CONCURRENT_CALLBACKS,
+            max_keepalive_connections=MAX_IDLE_CONNECTIONS,
         ),
         # 回呼只送往內部的 Gateway，不受主機的 proxy 設定影響
         trust_env=False,

@@ -106,7 +106,7 @@ docker compose up -d --build
 - 只有草稿可以匯入，匯入完成並發布後才能購票。
 - `all_or_nothing`（預設）有任何錯誤就不寫入，`skip_invalid` 只略過錯誤的列。
 
-也可以不使用檔案，直接替既有的草稿產生座位：
+也可以不使用檔案，直接替既有的草稿產生座位，`--event-id` 須換成草稿的編號，且該區域不可已有相同位置的座位（例如已匯入 `seats.csv`）：
 
 ```bash
 docker compose exec api python -m app.tools.seats generate --event-id 1 --zone A --rows 50 --seats-per-row 50

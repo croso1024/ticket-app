@@ -162,6 +162,10 @@ M3 的門檻依試跑時每 10 秒的數據訂定：
 
 ```bash
 docker compose -f compose.test.yaml run --build --rm tests sh -c "cd backend && python -m tests.large.verify_export"
-# 執行期間另開一個終端機，讀取 worker 的記憶體
+```
+
+執行期間另開一個終端機，讀取 worker 的記憶體：
+
+```bash
 docker compose -f compose.test.yaml exec worker-batch sh -c "grep '^anon ' /sys/fs/cgroup/memory.stat; cat /sys/fs/cgroup/memory.peak; grep oom_kill /sys/fs/cgroup/memory.events"
 ```

@@ -690,7 +690,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 
 ## 七、使用範例
 
-以 curl 走過匯入座位與匯出報表。操作介面使用相同的端點。
+以 curl 走過匯入座位與匯出報表，指令在專案的根目錄執行。操作介面使用相同的端點。
 
 **登入，並建立有四個區域的草稿**
 
@@ -707,25 +707,41 @@ curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events -d '
             {"zone_code": "C", "price": 2400}, {"zone_code": "D", "price": 1200}]}'
 ```
 
-**匯入座位**：以下的活動編號為 1，匯入與匯出的編號也須換成回傳的值。同一活動一次只能有一個匯入，因此完成後才能上傳下一個檔案。
+**匯入座位**：以下範例的活動、匯入與匯出的編號，都須換成回傳的值。先上傳第一個檔案，並查詢進度：
 
 ```bash
 curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats.csv
-curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats-with-errors.csv -F mode=skip_invalid
+curl -s -b /tmp/cookies.txt $API/events/1/imports/1
+```
 
-# 查詢進度，並下載錯誤報告
+同一活動一次只能有一個匯入，`status` 為 `succeeded` 後才能上傳下一個檔案，否則會得到 `import_in_progress`：
+
+```bash
+curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats-with-errors.csv -F mode=skip_invalid
 curl -s -b /tmp/cookies.txt $API/events/1/imports/2
+```
+
+第二個匯入也完成後，下載錯誤報告：
+
+```bash
 curl -s -b /tmp/cookies.txt $API/events/1/imports/2/errors.csv
 ```
 
-**匯出報表**：在背景產生，`status` 為 `succeeded` 後才能下載。`timezone` 可省略，預設為 `Asia/Taipei`。
+**匯出報表**：在背景產生，`timezone` 可省略，預設為 `Asia/Taipei`。先建立，並查詢進度：
 
 ```bash
 curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events/1/exports -d '{"timezone": "Asia/Taipei"}'
-
 curl -s -b /tmp/cookies.txt $API/events/1/exports/1
-curl -s -b /tmp/cookies.txt $API/events/1/exports/1/file -o report.xlsx
+```
 
-# 刪除，執行中也可以
+`status` 為 `succeeded` 後下載，否則會得到 `job_not_ready`，而 `report.xlsx` 的內容會是錯誤訊息：
+
+```bash
+curl -s -b /tmp/cookies.txt $API/events/1/exports/1/file -o report.xlsx
+```
+
+不再需要時刪除，執行中也可以：
+
+```bash
 curl -s -b /tmp/cookies.txt -X DELETE $API/events/1/exports/1
 ```

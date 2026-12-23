@@ -92,7 +92,11 @@ docker compose -f compose.loadtest.yaml exec api python -m app.tools.consistency
   ```bash
   export API_REPLICAS=2 DB_POOL_SIZE=20
   docker compose -f compose.loadtest.yaml up -d --wait
-  # 執行完成後
+  ```
+
+  在同一個終端機準備資料並執行壓測，全部完成後才還原：
+
+  ```bash
   unset API_REPLICAS DB_POOL_SIZE
   ```
 

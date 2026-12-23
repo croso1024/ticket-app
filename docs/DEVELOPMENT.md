@@ -10,7 +10,6 @@
 cd frontend
 npm ci
 API_TARGET=http://127.0.0.1:8080 npm run dev   # 網址為 http://127.0.0.1:5173
-npm run check                                  # 型別檢查、lint 與測試
 ```
 
 - **必須允許開發伺服器的來源**：後端會以 403 拒絕不在 `ALLOWED_ORIGINS` 的網頁（`DESIGN.md` A14）。在 `.env` 加入下列設定後重新啟動服務。此設定會取代整份預設清單，因此也要包含 Gateway 的網址：
@@ -21,6 +20,13 @@ npm run check                                  # 型別檢查、lint 與測試
 
 - **沒有設定 `API_TARGET` 時轉送到 8081**，供另外啟動的一組服務使用，見[同時執行多組服務](#同時執行多組服務)。
 - **使用模擬資料**：以 `VITE_MOCK` 指定領域，以逗號分隔，其餘仍使用真正的 API，例如 `VITE_MOCK=events,seats npm run dev`。可用的領域為 `events`、`orders`、`seats`、`imports`（須同時指定 `events`）、`admin`、`monitoring` 與 `reports`。帳號一律使用真正的 API，因此仍需要後端。如何在 console 重現特定的狀態，見 `frontend/src/mocks/browser.ts` 的註解。
+
+型別檢查、lint 與測試，不需要後端的服務。需要 Gateway 的 17 項會略過，由[全部測試](../README.md#執行測試)涵蓋：
+
+```bash
+cd frontend
+npm run check
+```
 
 ## 執行部分測試
 

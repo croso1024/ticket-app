@@ -176,6 +176,21 @@ async def test_event_is_deleted_while_the_file_is_generated(api, sql, owner, wor
 # 同時建立與多個 worker
 
 
+async def test_simultaneous_requests_cannot_exceed_the_limit(api, sql, owner, event):
+    """P13：不同活動與時區，因此不受唯一索引限制，只能依靠使用者的鎖。"""
+    other_event = await create_published(api, owner)
+    await warm_up(api)
+    responses = await asyncio.gather(
+        *(
+            request_export(owner, target, timezone)
+            for target in (event, other_event)
+            for timezone in ("UTC", "GMT", "Asia/Tokyo", "Asia/Seoul")
+        )
+    )
+    assert sorted(response.status_code for response in responses) == [202] * 3 + [429] * 5
+    assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 3
+
+
 async def test_simultaneous_requests_create_one_job(api, sql, owner, event):
     await warm_up(api)
     responses = await asyncio.gather(*(request_export(owner, event) for _ in range(8)))

@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.api.pagination import decode_cursor, encode_cursor
@@ -19,6 +19,12 @@ from app.modules.reports.models import ExportJob, ExportJobList
 _JOB_COLUMNS = """
     id, event_id, timezone, status, total_rows, processed_rows, failure_reason,
     created_at, started_at, finished_at, expires_at
+"""
+# 每人未完成的匯出上限，所有活動合計（P13）。too_many_exports 的訊息也包含此數字
+MAX_UNFINISHED_EXPORTS = 3
+SELECT_UNFINISHED_OF_USER = f"""
+    SELECT {_JOB_COLUMNS} FROM export_jobs
+    WHERE created_by = :user_id AND status IN ('pending', 'running')
 """
 # 只有 Admin 可看到別人建立的 job
 _VISIBLE_JOBS = "event_id = :event_id AND (:sees_all OR created_by = :user_id)"
@@ -39,7 +45,7 @@ async def create_export(
 ) -> tuple[ExportJob, bool]:
     """建立 job，回傳 job 與這次是否為新建立。
 
-    同一人對同一活動與時區已有未完成的 job 時沿用（P6），避免連續點擊就排入多個相同的匯出。
+    同一人對同一活動與時區已有未完成的 job 時沿用（P6），即使已達數量上限（P13）。
     """
     async with db.transaction() as connection:
         # 避免活動在檢查之後被刪除，寫入 job 時才因外鍵失敗
@@ -47,29 +53,27 @@ async def create_export(
             text("SELECT id FROM events WHERE id = :id FOR KEY SHARE"), {"id": event_id}
         )
         await _ensure_can_view(connection, user, event_id)
-        parameters = {"event_id": event_id, "user_id": user.id, "timezone": timezone}
-        job_id = await connection.scalar(
-            text("""
+        await _lock_exports_of(connection, user)
+        unfinished = await _load_unfinished(connection, user)
+        for job in unfinished:
+            if (job.event_id, job.timezone) == (event_id, timezone):
+                return job, False
+        if len(unfinished) >= MAX_UNFINISHED_EXPORTS:
+            raise AppError(ErrorCode.TOO_MANY_EXPORTS, details={"limit": MAX_UNFINISHED_EXPORTS})
+        result = await connection.execute(
+            text(f"""
                 INSERT INTO export_jobs (event_id, created_by, timezone, request_id)
                 VALUES (:event_id, :user_id, :timezone, :request_id)
-                ON CONFLICT (event_id, created_by, timezone)
-                    WHERE status IN ('pending', 'running') DO NOTHING
-                RETURNING id
+                RETURNING {_JOB_COLUMNS}
             """),
-            {**parameters, "request_id": current_request_id()},
+            {
+                "event_id": event_id,
+                "user_id": user.id,
+                "timezone": timezone,
+                "request_id": current_request_id(),
+            },
         )
-        is_new = job_id is not None
-        if not is_new:
-            # 不限制狀態：衝突的 job 可能剛好在兩個敘述之間完成
-            job_id = await connection.scalar(
-                text("""
-                    SELECT max(id) FROM export_jobs
-                    WHERE event_id = :event_id AND created_by = :user_id AND timezone = :timezone
-                """),
-                parameters,
-            )
-        assert job_id is not None
-        return await _load_job(connection, user, event_id, job_id), is_new
+        return _job(result.one()), True
 
 
 async def get_export(db: Database, user: User, event_id: int, export_id: int) -> ExportJob:
@@ -95,7 +99,7 @@ async def list_exports(
             # 多讀一筆，用來判斷是否還有下一頁
             {**_visibility(user, event_id), "before_id": before_id, "limit": limit + 1},
         )
-        jobs = [ExportJob.model_validate(dict(row)) for row in result.mappings()]
+        jobs = [_job(row) for row in result]
     has_more = len(jobs) > limit
     jobs = jobs[:limit]
     next_cursor = encode_cursor([jobs[-1].id], filters) if has_more else None
@@ -137,6 +141,22 @@ async def _read_chunks(db: Database, export_id: int, size: int) -> AsyncIterator
         seq += 1
 
 
+async def _lock_exports_of(connection: AsyncConnection, user: User) -> None:
+    """讓同一人的建立依序執行，直到 transaction 結束。
+
+    之後必須以另一個敘述讀取 job。同一個敘述的快照可能早於前一個請求的提交，會看不到它建立的 job。
+    """
+    await connection.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))"),
+        {"name": f"exports_of_user:{user.id}"},
+    )
+
+
+async def _load_unfinished(connection: AsyncConnection, user: User) -> list[ExportJob]:
+    result = await connection.execute(text(SELECT_UNFINISHED_OF_USER), {"user_id": user.id})
+    return [_job(row) for row in result]
+
+
 async def _ensure_can_view(connection: AsyncConnection, user: User, event_id: int) -> None:
     """報表權限：Admin、活動建立者，以及 Viewer（只限已發布的活動）。
 
@@ -155,10 +175,14 @@ async def _load_job(
         text(f"SELECT {_JOB_COLUMNS} FROM export_jobs WHERE id = :id AND {_VISIBLE_JOBS}"),
         {"id": export_id, **_visibility(user, event_id)},
     )
-    row = result.mappings().one_or_none()
+    row = result.one_or_none()
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND)
-    return ExportJob.model_validate(dict(row))
+    return _job(row)
+
+
+def _job(row: Row) -> ExportJob:
+    return ExportJob.model_validate(row._mapping)
 
 
 def _visibility(user: User, event_id: int) -> dict[str, Any]:

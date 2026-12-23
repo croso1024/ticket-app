@@ -1,4 +1,4 @@
-"""報表的端點與執行結果（P1～P11）。"""
+"""報表的端點與執行結果（P1～P13）。"""
 
 from datetime import datetime, timedelta
 
@@ -213,6 +213,59 @@ async def test_unfinished_job_is_reused(api, sql, worker, owner, event):
     for _ in range(4):
         assert await run_task(worker, TASK_NAME)
     assert (await create_export(owner, event))["id"] not in {job["id"] for job in others}
+
+
+# 數量上限
+
+
+@pytest.mark.parametrize("role", Role)
+async def test_unfinished_exports_are_limited_per_user(api, sql, owner, event, role):
+    """P13：所有活動合計，且所有角色相同。已達上限時，重送既有的匯出仍為 200。"""
+    account = owner if role is Role.USER else await sign_in(api, role)
+    other_event = await create_published(api, owner)
+    created = [
+        await create_export(account, event, "UTC"),
+        await create_export(account, event, "Asia/Tokyo"),
+        await create_export(account, other_event, "UTC"),
+    ]
+    await sql.execute("UPDATE export_jobs SET status = 'running' WHERE id = $1", created[0]["id"])
+    for target in (event, other_event):
+        response = await request_export(account, target, "GMT")
+        assert (response.status_code, error_code(response)) == (429, "too_many_exports")
+        error = response.json()["error"]
+        assert error["details"] == {"limit": 3}
+        assert " 3 " in error["message"]
+    for job in created:
+        again = await request_export(account, {"id": job["event_id"]}, job["timezone"])
+        assert (again.status_code, again.json()["id"]) == (200, job["id"])
+    assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 3
+
+    # 不影響其他人
+    await create_export(await sign_in(api, Role.VIEWER), event, "GMT")
+
+
+@pytest.mark.parametrize("ending", ["succeeded", "failed"])
+async def test_slot_is_released(sql, worker, owner, event, ending):
+    first = await create_export(owner, event, "UTC")
+    for timezone in ("Asia/Tokyo", "GMT"):
+        await create_export(owner, event, timezone)
+    assert (await request_export(owner, event)).status_code == 429
+    match ending:
+        case "succeeded":
+            assert await run_task(worker, TASK_NAME)
+            assert (await get_export(owner, first))["status"] == "succeeded"
+        case "failed":
+            await sql.execute(
+                """
+                UPDATE export_jobs SET status = 'failed', failure_reason = 'internal_error',
+                                       finished_at = now()
+                WHERE id = $1
+                """,
+                first["id"],
+            )
+    await create_export(owner, event)
+    # 只釋出一個名額
+    assert (await request_export(owner, event, "Asia/Seoul")).status_code == 429
 
 
 @pytest.mark.parametrize("timezone", ["", "Asia/Nowhere", "localtime", "../etc/passwd", 8, None])

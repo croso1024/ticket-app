@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
 from app.modules.reports import jobs as export_jobs
+from app.modules.reports import service as export_service
 from app.modules.seat_import import active
 from app.modules.seat_import import jobs as import_jobs
 from tests.support.accounts import sign_in
@@ -199,6 +200,12 @@ async def export_history(sql, owner, api) -> None:
 @pytest.mark.parametrize("query", [export_jobs.SELECT_UNFINISHED, export_jobs.SELECT_EXPIRED])
 async def test_polling_for_exports(api, export_history, query):
     assert await blocks_read(api, query, {}) <= MAX_BLOCKS
+
+
+async def test_unfinished_exports_of_the_user(api, owner, export_history):
+    """每次建立匯出都會執行，且持有該使用者的鎖。"""
+    query = export_service.SELECT_UNFINISHED_OF_USER
+    assert await blocks_read(api, query, {"user_id": owner.user.id}) <= MAX_BLOCKS
 
 
 async def test_reading_one_batch_of_orders(api, sql, rush):

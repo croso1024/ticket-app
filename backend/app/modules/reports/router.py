@@ -23,7 +23,7 @@ router = create_router(prefix="/events/{event_id}/exports", tags=["報表"])
     status_code=202,
     responses={
         200: {"model": ExportJob, "description": "自己尚未完成的相同匯出"},
-        **documented_errors(ErrorCode.NOT_FOUND),
+        **documented_errors(ErrorCode.NOT_FOUND, ErrorCode.TOO_MANY_EXPORTS),
     },
 )
 @requires_login
@@ -37,6 +37,7 @@ async def create_export(
     """只限活動的建立者、Admin 與 Viewer。報表由背景工作產生，請以回傳的 `id` 查詢進度。
 
     自己對同一活動與時區已有未完成的匯出時，回覆 200 與既有的 job。
+    每人最多 3 個未完成的匯出，所有活動合計。
     """
     request = body or CreateExportRequest()
     job, is_new = await service.create_export(runtime.db, user, event_id, request.timezone)

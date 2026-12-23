@@ -165,7 +165,7 @@
 
 | 方法與路徑 | 用途 | Admin | User | Viewer | 未登入 | 成功 | 主要錯誤 | 規格 |
 |---|---|---|---|---|---|---|---|---|
-| `POST /events/{event_id}/exports` | 建立匯出 job | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 202 新 job；200 既有 job | | P1、P4～P6、P10 |
+| `POST /events/{event_id}/exports` | 建立匯出 job | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 202 新 job；200 既有 job | `too_many_exports` | P1、P4～P6、P10、P13 |
 | `GET /events/{event_id}/exports` | 自己建立的 job；Admin 可看到全部 | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}` | job 狀態與進度 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}/file` | 下載 Excel | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | `job_not_ready`、`export_expired` | P1、P5 |

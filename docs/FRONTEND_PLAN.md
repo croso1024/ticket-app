@@ -1,17 +1,11 @@
 # 前端開發計畫
 
-分支 `feat/frontend-ticketing` 專用的工作計畫，與訂票核心（`feat/booking-core`）同時進行。整體進度與期限見 [PLAN.md](PLAN.md)，**2026-12-24 上午 10:00 前交付**。
+前端畫面的工作計畫。第一輪於 `feat/frontend-ticketing` 進行，已合併到 `main`；第二輪於 `claude/epic-pascal-0dyatc` 進行。整體進度與期限見 [PLAN.md](PLAN.md)，**2026-12-24 上午 10:00 前交付**。
 
 ## 目前狀態
 
 - **已完成**：第一輪的所有項目，皆以真正的 API 經由 Gateway 驗收。
 - **第二輪**：所有畫面皆已完成，見[第二輪](#第二輪)。
-- **最後核對的版本**：`main` 的 `484ccb1`（已合併後端第 4、5 項）。開始新的項目前，以 `git diff 484ccb1 main -- docs/API.md DESIGN.md` 查看規格的變更。
-
-## 結論
-
-- **開發可以獨立進行**：不需要 migration，程式都在 `frontend/`，與核心幾乎不會改到同一個檔案。
-- **驗收不能完全獨立**：多數畫面需要的 API 尚未完成，因此分成兩個階段。
 
 ## 範圍
 
@@ -28,17 +22,7 @@
 
 ## 依據的文件
 
-**API 與行為規格以核心分支為準**，此分支內的 `docs/API.md` 與 `DESIGN.md` 是較舊的版本：
-
-```bash
-git show feat/booking-core:docs/API.md
-git show feat/booking-core:DESIGN.md
-git show feat/booking-core:docs/PLAN.md   # 核心的進度
-```
-
-- 只讀取已提交的內容，不要讀取核心工作區中尚未提交的檔案。
-- 每次開始新的工作項目前重新讀取一次。以 `git log feat/booking-core -- docs/API.md DESIGN.md` 查看是否有變更。
-- 規格不足或不合理時告知使用者，不要自行修改 `docs/API.md`。`DESIGN.md` 只新增「前端畫面」一節，不修改既有內容。
+- API 與行為規格以目前分支的 `docs/API.md` 與 `DESIGN.md` 為準。規格不足或不合理時告知使用者，不要自行修改 `docs/API.md`。
 - 設計稿的讀取方式與優先順序見 `CLAUDE.md`「前端設計稿」。
 
 ## 工作項目
@@ -61,7 +45,7 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 
 ### 第二輪
 
-於 `claude/epic-pascal-0dyatc` 進行，以 `main` 的 `7438694` 為基礎。決定見 `DESIGN.md` 的 U18～U28。
+於 `claude/epic-pascal-0dyatc` 進行，以 `main` 的 `7438694` 為基礎。決定見 `DESIGN.md` 的 U18～U30。
 
 依下列階段順序進行，每個階段完成測試與獨立 review 後 commit 並 push，因此可由任一階段接手：
 
@@ -93,7 +77,6 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 - **以 `cursor` 分頁的列表**：操作後以 `shared/cursorList.ts` 更新快取，不會取消進行中的「載入更多」。
 - **下載**：`shared/download.ts` 的 `startDownload`，可在非同步的檢查之後呼叫（U24）。
 - **mock**：`VITE_MOCK` 新增 `monitoring`、`admin`、`reports` 與 `imports`（須同時指定 `events`）。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態，以 `mockReports.jobs` 修改匯出的內容，以 `mockImports.addJob` 加入匯入。
-- 使用者與日誌若之後有設計稿，只需調整外觀，行為的測試可以保留。
 
 只以 mock 驗證的項目一律標示「已實作，未串接」，不可寫成完成。
 
@@ -110,44 +93,9 @@ npm run check                            # 型別檢查、lint、測試
 
 - 使用開發伺服器前，在此 worktree 建立不提交的 `.env`，內容為 `GATEWAY_PORT=8081` 與包含 `http://127.0.0.1:5173` 的 `ALLOWED_ORIGINS`。
 
-### 後端完成後才能驗收
-
-狀態為 2026-12-22 建立本文件時的情況，最新進度以核心分支的 `docs/PLAN.md` 為準。
-
-| 畫面 | 需要的後端 | 目前狀態 |
-|---|---|---|
-| 註冊、登入、登出 | 已在 `main` | 已驗收 |
-| 下單、我的訂單、付款、取消、退款 | 核心第 4 項 | 已驗收 |
-| 活動列表 | `GET /events`（`PLAN.md` 第 8 項） | 已驗收 |
-| 座位圖 | 座位配置、座位狀態、WebSocket、事件編號（第 7 項） | 已驗收 |
-| 提前結束售票 | `POST /admin/events/{event_id}/end-sale`（第 8 項） | 已驗收 |
-
-- 以 mock 驗證過的內容要明確標示，不可寫成已完成串接。
-
-## 與核心分工
-
-| 規則 | 說明 |
-|---|---|
-| 各自的資料夾 | 核心使用原本的工作區，前端只使用自己的 worktree。不要修改核心的檔案，也不要在該資料夾切換分支或執行 Git 指令 |
-| 不修改 `backend/` 與 `payment-service/` | 需要後端配合時，先與使用者討論 |
-| 取得核心的程式碼 | 核心合併到 `main` 之後，以 `git merge main` 取得。不使用 rebase，也不直接合併尚未完成的核心分支 |
-| `docs/PLAN.md` | 核心正在更新，因此前端的進度只記錄在本文件，合併時再一併更新 |
-| `AI_USAGE.md` | 依 `CLAUDE.md` 當下記錄。兩個分支都會新增，合併時保留雙方的內容並重新編號 |
-
-### 可能與核心同時修改的檔案
-
-只做必要的修改，並先告知使用者：
-
-| 檔案 | 前端的修改 | 核心的修改 |
-|---|---|---|
-| `compose.yaml` | `gateway` 的建置方式 | `api` 的環境變數 |
-| `infra/gateway/` | 提供前端檔案 | 預期不會修改 |
-| `backend/tests/integration/test_stack.py` | 未知路徑的預期結果，見下方 | 第 8 步可能加入完整流程的測試 |
-| `compose.test.yaml`、`scripts/run_tests.py`、`infra/tests/` | 加入前端測試 | 預期不會修改 |
-
 ### 執行環境
 
-每次都要指定專案名稱，否則會重建核心正在使用的容器，測試也會刪除對方的測試資料庫：
+同一台電腦同時進行多項工作時，每次都要指定專案名稱與 port，否則會重建其他工作正在使用的容器，測試也會刪除對方的測試資料庫：
 
 ```bash
 # 啟動整組服務，網址為 http://127.0.0.1:8081
@@ -157,9 +105,9 @@ GATEWAY_PORT=8081 docker compose -p ticket-app-frontend up -d --build
 docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm tests
 ```
 
-- 8080 與名為 `ticket-app`、`ticket-app-test` 的容器屬於核心，不要停止或重建。
 - 不要在 `.env` 設定 `COMPOSE_PROJECT_NAME`，開發與測試會因此共用同一個專案。
-- cookie 不區分 port。核心的服務使用 `localhost:8080`，因此前端的 Gateway 與開發伺服器都以 `127.0.0.1` 開啟，否則兩邊的登入會互相覆蓋。
+- cookie 不區分 port。同時開啟兩組服務時，分別使用 `localhost` 與 `127.0.0.1`，否則兩邊的登入會互相覆蓋。
+- 前端的測試與後端的併發測試同時執行，CPU 滿載時可能慢數倍。表單的測試以貼上代替逐字輸入，避免超過時間上限。
 
 ## 需要注意的事項
 
@@ -180,7 +128,7 @@ docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm
 
 ### 容易做錯的規格
 
-細節以核心分支的 `DESIGN.md` 與 `docs/API.md` 為準：
+細節以 `DESIGN.md` 與 `docs/API.md` 為準：
 
 | 主題 | 規格 |
 |---|---|
@@ -209,7 +157,7 @@ docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm
 | 系統錯誤顯示 8 碼的編號 | 日誌以完整的 `request_id` 查詢，必須能取得完整的編號 |
 | 由 Google Fonts 載入字型 | 無法連上網路時會使用系統字型，不可影響版面 |
 
-登入、註冊、活動列表與我的訂單沒有設計稿，以 Ant Design 標準元件實作，並沿用相同配色。設計稿沒有的 `error.code` 列於 `docs/API.md` 第五節。
+登入、註冊、我的訂單、使用者與日誌的設計稿是依已實作的畫面補繪，因此按鈕高度、表格樣式與較早的設計稿略有不同。
 
 ### API 尚未寫明的內容
 

@@ -9,7 +9,7 @@
 - **下一步**：
   1. 使用者檢查補上的畫面（[FRONTEND_PLAN.md](FRONTEND_PLAN.md)「第二輪」），確認後合併到 `main`。
   2. 第 11 項「正式壓測與文件」，`LOADTEST.md` 尚未填寫。
-- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。以上在 Linux（amd64）與 Mac（arm64，OrbStack）皆已執行。第 4 項起只在 Mac 上執行，第 9 項在 Linux（amd64）與 Mac 皆已執行。
+- **已驗證**：所有服務可由一行指令啟動；一行指令執行全部測試；經由 Gateway 送出的請求，可用同一個 `request_id` 查到 API、worker 與金流服務的日誌；檢查點可讓子程序在指定位置立即終止。以上在 Linux（amd64）與 Mac（arm64，OrbStack）皆已執行。壓測只在 Mac 上執行。
 - **未驗證**：
   - 尚未在 Windows 上啟動。
   - 加入監控後，沒有重跑情境 B；migration `0008`、`0009` 沒有測試降版。

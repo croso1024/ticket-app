@@ -4,6 +4,8 @@
 # 必須能以 macOS 內建的 bash 3.2 執行；變數後方緊接中文時一律寫成 ${name}，否則 3.2 可能誤判變數名稱。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# docker compose 會讀走標準輸入，之後就讀不到使用者對確認的回答，因此另外保留
+exec 3<&0 </dev/null
 
 export COMPOSE_PROGRESS=quiet
 RUN_ID=$(date +%Y%m%d-%H%M%S)
@@ -78,7 +80,7 @@ confirm_warnings() {
   [ "$WARNINGS" -gt 0 ] || return 0
   local answer=""
   printf '\n有 %s 項需要注意，仍要執行正式壓測嗎？[y/N] ' "$WARNINGS"
-  read -r answer || true
+  read -r answer <&3 || true
   [ "$answer" = y ] || fail "已取消"
 }
 

@@ -12,19 +12,19 @@
    loadtest/run.sh check
    ```
 
-2. 清除先前壓測的資料庫。這會刪除 `ticket-app-loadtest` 的 volume，不影響開發環境：
-
-   ```bash
-   docker compose -f compose.loadtest.yaml down -v
-   ```
-
-3. 以很小的規模走完所有步驟，確認這台電腦可以執行，約 4 分鐘。數據沒有意義，也不會提交：
+2. 以很小的規模走完所有步驟，確認這台電腦可以執行，約 4 分鐘。數據沒有意義，也不會提交：
 
    ```bash
    loadtest/run.sh smoke
    ```
 
-4. 正式壓測，估計約 15 分鐘。依序為情境 A 三次、情境 B 兩次、兩者同時執行一次，以及 2 個 API 副本的情境 A 一次：
+3. 清除資料庫，包含上一步產生的資料。這會刪除 `ticket-app-loadtest` 的 volume，不影響開發環境：
+
+   ```bash
+   docker compose -f compose.loadtest.yaml down -v
+   ```
+
+4. 正式壓測，估計約 15 分鐘。依序為情境 A 三次、情境 B 兩次、兩者同時執行一次，以及 2 個 API 副本的情境 A 一次。有需要注意的項目時（例如資料庫不是空的）會先要求確認，沒有回答 `y` 就不執行：
 
    ```bash
    loadtest/run.sh all

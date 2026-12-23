@@ -302,6 +302,10 @@ test('衝突後查看最新版本，逐欄套用原本的輸入並以新的 vers
   expect(field('標題')).toHaveValue('加演場')
   expect(price(3)).toHaveValue('1,000')
   expect(screen.queryByText('你原本的輸入：加演場')).not.toBeInTheDocument()
+  await user.click(button('套用原本的場地'))
+  // 全部套用後，表單不再是最新版本的內容
+  expect(screen.getByText('表單中有尚未儲存的變更，請確認後再儲存。')).toBeInTheDocument()
+  await replace(user, field('場地'), '範例音樂廳')
   await save(user)
   await waitFor(() => expect(button('儲存變更')).toBeDisabled())
   expect(sent[1]?.body).toEqual({

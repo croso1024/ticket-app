@@ -2,7 +2,7 @@ import { ApiError, hasCode } from '@/api/errors'
 import { ErrorNotice, NoticeBox } from '@/shared/errors/NoticeBox'
 import { describeError, type Notice } from '@/shared/errors/messages'
 
-import type { EditorNotice, EditorState } from './editor'
+import { isDirty, type EditorNotice, type EditorState } from './editor'
 import styles from './EventForm.module.css'
 
 interface EditorNoticeBoxProps {
@@ -83,8 +83,9 @@ function LatestError({ error }: { error: unknown }) {
 
 function describe(
   notice: Exclude<EditorNotice, { kind: 'failed' | 'unknown' }>,
-  { base, original }: EditorState,
+  state: EditorState,
 ): Notice {
+  const { base, original } = state
   const conflict = describeError(new ApiError('version_conflict'))
   if (notice.kind === 'conflict') return conflict
   if (notice.kind === 'unexpected') {
@@ -104,10 +105,12 @@ function describe(
     if (base?.status !== 'published') body = conflict.body
     return { ...describeError(new ApiError('event_already_published')), body }
   }
-  const body =
-    Object.keys(original).length > 0
-      ? '你修改過的欄位列出原本的輸入，需要的請按「套用」或自行修改，再重新儲存。'
-      : '目前顯示的是最新的內容，請確認後再繼續。'
+  let body = '目前顯示的是最新的內容，請確認後再繼續。'
+  if (Object.keys(original).length > 0) {
+    body = '你修改過的欄位列出原本的輸入，需要的請按「套用」或自行修改，再重新儲存。'
+  } else if (isDirty(state)) {
+    body = '表單中有尚未儲存的變更，請確認後再儲存。'
+  }
   const dropped = notice.isDropped ? '活動已發布，因此你對區域與售票時間的修改無法套用。' : ''
   return { tone: 'info', title: '已載入最新版本', body: body + dropped }
 }

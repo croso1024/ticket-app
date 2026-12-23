@@ -275,6 +275,17 @@ test('背景重新查詢不覆蓋輸入，也不更新送出的 version', async 
   expect(mock.getEvent(ADMIN, 2)).toMatchObject({ title: '對方的標題', version: 2 })
 })
 
+test('捨棄變更時，換成背景已取得的最新內容', async () => {
+  const { mock } = startDraft()
+  const app = await openManager()
+  await app.user.type(field('標題'), 'x')
+  editElsewhere(mock, { title: '對方的標題' }, 1)
+  await refetch(app)
+  expect(field('標題')).toHaveValue('新年爵士夜x')
+  await app.user.click(button('捨棄變更'))
+  expect(field('標題')).toHaveValue('對方的標題')
+})
+
 test('沒有輸入時，背景重新查詢更新為最新的內容與 version', async () => {
   const { mock } = startDraft()
   const app = await openManager()

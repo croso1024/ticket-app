@@ -22,6 +22,7 @@ import {
 import { hasCode } from '@/api/errors'
 import type { Event } from '@/api/types'
 import { revalidateSession } from '@/features/auth/session'
+import { importListKey, importsKey } from '@/features/imports/keys'
 import { layoutKey } from '@/features/seats/queries'
 
 const EVENT_LISTS = ['events', 'list'] as const
@@ -88,6 +89,10 @@ function useManageAction<Result, Input>(
     onError: async (error) => {
       // 剛被 Admin 改變角色（A10）
       if (hasCode(error, 'forbidden')) revalidateSession(queryClient)
+      // 可能是其他人開始的匯入，畫面還不知道
+      if (hasCode(error, 'import_in_progress') && target !== 'new') {
+        void queryClient.invalidateQueries({ queryKey: importListKey(target) })
+      }
       await callbacks.onError?.(error)
     },
   })
@@ -148,4 +153,5 @@ export function useDeleteEvent(id: number) {
 export function forgetEvent(queryClient: QueryClient, id: number): void {
   queryClient.removeQueries({ queryKey: eventQuery(id).queryKey })
   queryClient.removeQueries({ queryKey: layoutKey(id) })
+  queryClient.removeQueries({ queryKey: importsKey(id) })
 }

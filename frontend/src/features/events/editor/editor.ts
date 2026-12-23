@@ -84,6 +84,7 @@ const savedValues = ({ base }: EditorState) => (base ? valuesOf(base) : EMPTY_VA
 const editedFields = (state: EditorState) => changedFields(savedValues(state), state.values)
 
 export const isDirty = (state: EditorState) => editedFields(state).length > 0
+export const hasUnsavedZones = (state: EditorState) => editedFields(state).includes('zones')
 
 /** 離開頁面時是否會遺失輸入，包含尚未決定是否套用的內容。 */
 export const hasInput = (state: EditorState) =>

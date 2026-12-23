@@ -4,6 +4,7 @@ import { setupWorker } from 'msw/browser'
 import type { EventContent, User } from '@/api/types'
 
 import { AdminMock } from './admin'
+import { ImportsMock } from './imports'
 import { MonitoringMock } from './monitoring'
 import { ReportsMock } from './reports'
 import { SeatStreamMock } from './seatHandlers'
@@ -85,6 +86,14 @@ const DOMAINS: Record<string, () => AnyHandler[]> = {
     // 在瀏覽器的 console 操作，用於重現連線異常，例如 mockSeats.disconnect()
     Object.assign(window, { mockSeats: stream, mockTicketing: mock })
     return stream.handlers
+  },
+  // 座位寫入 mock 的活動，因此必須同時指定 `events`
+  imports: () => {
+    const imports = new ImportsMock(currentUser, mock)
+    setInterval(() => imports.advance(), 500)
+    // 在瀏覽器的 console 重現特定的狀態，例如 mockImports.addJob({ event_id: 4, status: 'running', phase: 'validating' })
+    Object.assign(window, { mockImports: imports })
+    return imports.handlers
   },
   admin: () => new AdminMock(currentUser).handlers,
   monitoring: () => {

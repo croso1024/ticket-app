@@ -7,11 +7,12 @@ import { useDeleteEvent } from '../queries'
 interface DeleteModalProps {
   event: EventContent
   onDeleted: () => void
+  onViewImport: () => void
   onClose: () => void
 }
 
 /** 刪除前的確認（U22）。API 不提供是否已有訂單，因此刪除失敗後才說明（U20）。 */
-export function DeleteModal({ event, onDeleted, onClose }: DeleteModalProps) {
+export function DeleteModal({ event, onDeleted, onViewImport, onClose }: DeleteModalProps) {
   const remove = useDeleteEvent(event.id)
   // 有過訂單的活動永遠無法刪除（E4）
   const canConfirm = !hasCode(remove.error, 'event_has_orders', 'forbidden')
@@ -30,6 +31,13 @@ export function DeleteModal({ event, onDeleted, onClose }: DeleteModalProps) {
       canConfirm={canConfirm}
       isPending={remove.isPending}
       error={remove.error}
+      errorAction={
+        hasCode(remove.error, 'import_in_progress') && (
+          <button type="button" onClick={onViewImport}>
+            查看匯入進度
+          </button>
+        )
+      }
       onConfirm={() => remove.run(undefined, { onSuccess: onDeleted })}
       onCancel={onClose}
     />

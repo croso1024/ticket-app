@@ -67,3 +67,10 @@ export const MAX_SEATS = 4
 export function serviceFee(subtotal: number): number {
   return Math.floor((subtotal * 5 + 50) / 100)
 }
+
+/** 例如 `512 bytes`、`3.4 KB`、`1.8 MB`。以 1024 換算，與檔案上限 20MB 的計算方式相同。 */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`
+  const kilobytes = bytes / 1024
+  return kilobytes < 1024 ? `${kilobytes.toFixed(1)} KB` : `${(kilobytes / 1024).toFixed(1)} MB`
+}

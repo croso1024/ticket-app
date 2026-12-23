@@ -22,6 +22,10 @@ interface PublishModalProps {
   onPublished: (event: Event) => void
   /** 使用者查看了最新版本。 */
   onLoaded: (event: Event) => void
+  /** 關閉視窗，前往匯入的區塊。 */
+  onViewImport: () => void
+  /** 關閉視窗，前往售票時間的輸入框。 */
+  onEditSalePeriod: () => void
   onClose: () => void
 }
 
@@ -32,6 +36,8 @@ export function PublishModal({
   unapplied,
   onPublished,
   onLoaded,
+  onViewImport,
+  onEditSalePeriod,
   onClose,
 }: PublishModalProps) {
   const publish = usePublishEvent(event.id)
@@ -89,6 +95,7 @@ export function PublishModal({
           </button>
           {load.error && <ErrorNotice error={load.error} />}
         </>,
+        { onViewImport, onEditSalePeriod },
       )}
     >
       {unapplied.length > 0 && (
@@ -170,6 +177,7 @@ function describeSeats(seats: ZoneSeats[] | null, isFailed: boolean): string {
 function describePublishError(
   error: unknown,
   viewLatest: ReactNode,
+  { onViewImport, onEditSalePeriod }: Pick<PublishModalProps, 'onViewImport' | 'onEditSalePeriod'>,
 ): { error: unknown; errorAction?: ReactNode; errorNotice?: ReactNode } {
   if (hasCode(error, 'version_conflict')) {
     return {
@@ -188,5 +196,16 @@ function describePublishError(
     }
   }
   if (hasCode(error, 'event_already_published')) return { error, errorAction: viewLatest }
+  const action = (text: string, onClick: () => void) => ({
+    error,
+    errorAction: (
+      <button type="button" onClick={onClick}>
+        {text}
+      </button>
+    ),
+  })
+  if (hasCode(error, 'import_in_progress')) return action('查看匯入進度', onViewImport)
+  if (hasCode(error, 'event_has_no_seats')) return action('匯入座位', onViewImport)
+  if (hasCode(error, 'sale_period_ended')) return action('修改售票時間', onEditSalePeriod)
   return { error }
 }

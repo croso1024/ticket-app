@@ -73,7 +73,7 @@ function requestIdOf(response: Response): string | null {
   return response.headers.get('X-Request-ID')
 }
 
-/** 無法解析的回應一律視為系統錯誤。 */
+/** 無法解析的回應視為系統錯誤，413 除外。 */
 function parseError(response: Response, text: string): ApiError {
   let error: unknown
   try {
@@ -83,7 +83,9 @@ function parseError(response: Response, text: string): ApiError {
   }
   const { code, request_id, details } = (error ?? {}) as Record<string, unknown>
   if (typeof code !== 'string') {
-    return new ApiError('internal_error', { requestId: requestIdOf(response) })
+    // 由 API 之前的代理拒絕時，內容可能是 HTML，但仍須說明是檔案過大
+    const fallback = response.status === 413 ? 'file_too_large' : 'internal_error'
+    return new ApiError(fallback, { requestId: requestIdOf(response) })
   }
   return new ApiError(code, {
     requestId: typeof request_id === 'string' ? request_id : requestIdOf(response),

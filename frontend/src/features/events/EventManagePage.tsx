@@ -1,11 +1,13 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button } from 'antd'
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 
 import { ApiError } from '@/api/errors'
 import type { Event } from '@/api/types'
 import { canManageEvent, useUser } from '@/features/auth/session'
+import { ImportSection } from '@/features/imports/ImportSection'
+import { uploadKey } from '@/features/imports/keys'
 import { PageError, PageLoading } from '@/shared/PageState'
 import { clockOffset, useServerClock } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
@@ -16,13 +18,14 @@ import {
   changesOf,
   editorReducer,
   hasInput,
+  hasUnsavedZones,
   isDirty,
   lostOnPublish,
   openEditor,
 } from './editor/editor'
 import { EditorNoticeBox } from './editor/EditorNoticeBox'
 import styles from './editor/EventForm.module.css'
-import { EventFields } from './editor/EventFields'
+import { EventFields, inputId } from './editor/EventFields'
 import { LeaveGuard } from './editor/LeaveGuard'
 import { PublishModal } from './editor/PublishModal'
 import { validate } from './editor/values'
@@ -90,12 +93,25 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
   const event = state.base ?? latest
   const phase = useServerClock(offset, (now) => salePhase(event, now))
   const hasChanges = isDirty(state)
+  const isUploading = useIsMutating({ mutationKey: uploadKey(id) }) > 0
+  const importHeading = useRef<HTMLHeadingElement>(null)
+  const [destination, setDestination] = useState<{ name: 'import' | 'salePeriod' } | null>(null)
 
   // 確認視窗開啟時不更新，否則使用者會在沒有看過的情況下發布別人剛修改的內容
   const isPaused = dialog !== null || update.isPending
   useEffect(() => {
     if (!isPaused) dispatch({ type: 'fetched', event: latest })
   }, [latest, isPaused])
+
+  // 確認視窗卸載後才能移動 focus，否則會被視窗移回
+  useEffect(() => {
+    if (destination?.name === 'import') importHeading.current?.focus()
+    if (destination?.name === 'salePeriod') document.getElementById(inputId('sale_ends_at'))?.focus()
+  }, [destination])
+  const goTo = (name: 'import' | 'salePeriod') => {
+    setDialog(null)
+    setDestination({ name })
+  }
 
   const save = () => {
     const errors = validate(state.values, event)
@@ -159,6 +175,7 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
           onViewLatest={() =>
             load.mutate(undefined, { onSuccess: (event) => dispatch({ type: 'loaded', event }) })
           }
+          onViewImport={() => goTo('import')}
         />
         <EventFields state={state} dispatch={dispatch} isDisabled={update.isPending} />
         <div className={styles.footer}>
@@ -184,7 +201,12 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
           </div>
         </div>
       </section>
-      {/* 座位匯入的區塊放在此處 */}
+      {/* 後端以目前儲存的區域檢查，因此使用查詢的結果，而不是編輯所依據的版本 */}
+      <ImportSection
+        event={latest}
+        hasUnsavedZones={hasUnsavedZones(state)}
+        headingRef={importHeading}
+      />
       {dialog === 'publish' && (
         <PublishModal
           event={event}
@@ -201,6 +223,8 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
             dispatch({ type: 'loaded', event: loaded })
             setDialog(null)
           }}
+          onViewImport={() => goTo('import')}
+          onEditSalePeriod={() => goTo('salePeriod')}
           onClose={() => setDialog(null)}
         />
       )}
@@ -211,10 +235,11 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
             void message.success(`已刪除「${event.title}」`)
             onDeleted()
           }}
+          onViewImport={() => goTo('import')}
           onClose={() => setDialog(null)}
         />
       )}
-      <LeaveGuard when={hasInput(state)} />
+      <LeaveGuard when={hasInput(state)} isUploading={isUploading} />
     </main>
   )
 }

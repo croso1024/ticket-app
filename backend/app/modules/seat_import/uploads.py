@@ -80,11 +80,11 @@ _active_uploads = 0
 async def receive_upload(request: Request) -> AsyncIterator[Upload]:
     """接收並檢查整個檔案。超過 1MB 的內容暫存於容器內的檔案，離開區塊時刪除。
 
-    同時處理的數量已達上限時，在接收之前就回覆 service_unavailable，不排隊等待。
+    同時處理的數量已達上限時，在接收之前就回覆 too_many_uploads，不排隊等待。
     """
     global _active_uploads
     if _active_uploads >= MAX_CONCURRENT_UPLOADS:
-        raise AppError(ErrorCode.SERVICE_UNAVAILABLE, message="目前上傳的人數較多，請稍後再試")
+        raise AppError(ErrorCode.TOO_MANY_UPLOADS)
     _active_uploads += 1
     try:
         form = await _receive_form(request)

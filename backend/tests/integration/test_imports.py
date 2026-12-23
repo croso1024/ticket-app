@@ -384,9 +384,15 @@ async def test_concurrent_uploads_are_limited(api, sql, owner, draft, monkeypatc
         first = asyncio.create_task(request_import(owner, draft, VALID))
         await gate.reached()
         rejected = await request_import(owner, other, VALID)
-        assert (rejected.status_code, error_code(rejected)) == (503, "service_unavailable")
+        assert (rejected.status_code, error_code(rejected)) == (429, "too_many_uploads")
         gate.release()
         assert (await first).status_code == 202
+    # 不可記為錯誤，否則一位使用者大量上傳就會觸發系統錯誤率的告警（M2）
+    await api.runtime.logs.flush()
+    level = await sql.fetchval(
+        "SELECT level FROM service_logs WHERE payload ->> 'error_code' = 'too_many_uploads'"
+    )
+    assert level == "info"
     # 失敗的上傳也必須歸還名額
     for _ in range(2):
         invalid = await request_import(owner, other, VALID, name="seats.txt")
@@ -553,5 +559,7 @@ async def test_openapi_describes_the_upload(api):
     operation = schema["paths"]["/api/v1/events/{event_id}/imports"]["post"]
     form = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
     assert set(form["properties"]) == {"file", "mode"}
-    assert {"200", "202", "401", "403", "404", "409", "413", "422"} <= set(operation["responses"])
+    assert {"200", "202", "401", "403", "404", "409", "413", "422", "429"} <= set(
+        operation["responses"]
+    )
     assert "duplicate_in_file" in json.dumps(schema["components"]["schemas"])

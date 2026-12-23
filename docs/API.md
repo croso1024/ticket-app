@@ -134,7 +134,7 @@
 
 | 方法與路徑 | 用途 | Admin | User | Viewer | 未登入 | 成功 | 主要錯誤 | 規格 |
 |---|---|---|---|---|---|---|---|---|
-| `POST /events/{event_id}/imports` | 上傳檔案並建立 job | ✓ | 建立者 | ✗ | ✗ | 202 新 job；200 既有 job | `file_too_large`、`import_in_progress`、`event_already_published`、`service_unavailable`（同時上傳過多，I21） | I3、I4、I6、I7、I13、A5 |
+| `POST /events/{event_id}/imports` | 上傳檔案並建立 job | ✓ | 建立者 | ✗ | ✗ | 202 新 job；200 既有 job | `file_too_large`、`import_in_progress`、`event_already_published`、`too_many_uploads`（I21） | I3、I4、I6、I7、I13、A5 |
 | `GET /events/{event_id}/imports` | 此活動的 job 列表，不含 `errors` | ✓ | 建立者 | ✗ | ✗ | 200 | | |
 | `GET /events/{event_id}/imports/{import_id}` | job 狀態、進度與前 100 筆錯誤 | ✓ | 建立者 | ✗ | ✗ | 200 | | I11、I12 |
 | `GET /events/{event_id}/imports/{import_id}/errors.csv` | 下載完整錯誤報告 | ✓ | 建立者 | ✗ | ✗ | 200 | `job_not_ready` | I11、I12 |
@@ -507,8 +507,9 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 409 | `job_not_ready` | job 尚未完成就下載錯誤報告；或匯出尚未完成或已失敗時下載報表 |
 | 410 | `export_expired` | 報表已超過保留時間（P5） |
 | 422 | `payment_amount_mismatch` | 金流回呼的金額與付款紀錄不同 |
+| 429 | `too_many_uploads` | 同時上傳的檔案過多，稍後以相同的檔案重試即可（I21） |
 
-設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`，實作前端時沿用相同樣式。
+設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`，實作前端時沿用相同樣式。
 
 ### 補充的 details
 

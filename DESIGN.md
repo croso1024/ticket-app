@@ -85,7 +85,7 @@
 | I18 | `zone_code` 與 `row_label` 移除前後空白後為 1～20 個字元，不可包含控制字元；`seat_number` 為 1～2,147,483,647，JSON 只接受整數。CSV 的 `01` 與 `1` 是相同的座位 | 題目未規定；通過檢查的內容必須都能寫入資料庫 | 推導 |
 | I19 | 沒有任何資料列、CSV 的一筆（引號內可換行，因此可能跨越多行）或 JSON 的一個元素超過 10,000 個字元時，視為無法解析（I13） | 空的檔案多半是誤傳；沒有長度上限時，20MB 的惡意內容解析後會超過 512MB | 推導 |
 | I20 | 一列有多種錯誤時只記錄第一種，順序為缺少欄位、內容錯誤、區域不存在、檔案內重複、座位已存在 | 錯誤總數等於錯誤的列數 | 推導 |
-| I21 | 每個 API 程序同時最多處理 8 個上傳，超過時不接收內容，立即回覆 `service_unavailable` | 沒有上限時，單一使用者同時上傳 300 個檔案就讓 API 超過 512MB 而被終止，並影響下單。代價是緩慢的上傳也占用名額，大量占用時其他人暫時無法匯入，但不影響售票 | 推導 |
+| I21 | 每個 API 程序同時最多處理 8 個上傳，超過時不接收內容，立即回覆 429 `too_many_uploads` | 沒有上限時，單一使用者同時上傳 300 個檔案就讓 API 超過 512MB 而被終止，並影響下單。代價是緩慢的上傳也占用名額，大量占用時其他人暫時無法匯入，但不影響售票。不使用 503，否則一位使用者大量上傳就會觸發系統錯誤率的告警（M2） | 決定 |
 
 ### 即時座位圖
 
@@ -419,6 +419,7 @@
 | 409 | 與目前狀態衝突 | `seats_unavailable`、`purchase_limit_exceeded`、`sale_not_open`、`order_expired`、`payment_in_progress`、`order_state_conflict`、`cancellation_not_allowed`、`version_conflict`、`idempotency_in_progress`、`email_already_registered`、`import_in_progress`、`event_has_no_seats`、`event_has_orders` |
 | 413 | 檔案過大 | `file_too_large` |
 | 422 | 欄位錯誤，或相同 key 但內容不同 | `validation_failed`、`idempotency_key_reused` |
+| 429 | 同時上傳的檔案過多（I21） | `too_many_uploads` |
 | 5xx | 系統錯誤，只有這類計入錯誤率（M2）；502、503、504 使用後者 | `internal_error`、`service_unavailable` |
 
 `code` 可隨功能增加，既有的 `code` 不改變意義。其他業務拒絕的 `code` 於實作各功能時補上。

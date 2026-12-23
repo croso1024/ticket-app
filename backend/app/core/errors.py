@@ -48,6 +48,7 @@ class ErrorCode(Enum):
     FILE_TOO_LARGE = ("file_too_large", 413, "檔案過大")
     PAYMENT_AMOUNT_MISMATCH = ("payment_amount_mismatch", 422, "金額與付款紀錄不同")
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
+    TOO_MANY_UPLOADS = ("too_many_uploads", 429, "目前上傳的檔案較多，請稍後再試")
     INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
     SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")
 

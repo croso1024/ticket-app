@@ -29,6 +29,7 @@ router = create_router(prefix="/events/{event_id}/imports", tags=["座位匯入"
             ErrorCode.EVENT_ALREADY_PUBLISHED,
             ErrorCode.IMPORT_IN_PROGRESS,
             ErrorCode.FILE_TOO_LARGE,
+            ErrorCode.TOO_MANY_UPLOADS,
         ),
     },
     openapi_extra=UPLOAD_DOCUMENTATION,

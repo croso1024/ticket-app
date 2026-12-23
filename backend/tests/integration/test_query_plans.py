@@ -11,6 +11,8 @@ from sqlalchemy import text
 
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
+from app.modules.seat_import import active
+from app.modules.seat_import import jobs as import_jobs
 from tests.support.accounts import sign_in
 from tests.support.events import create_draft
 
@@ -134,3 +136,33 @@ async def test_polling_does_not_read_items_that_are_not_due(api, sql, rush, quer
         WHERE status = 'pending_payment'
     """)
     assert await blocks_read(api, query, parameters) <= MAX_BLOCKS
+
+
+@pytest.fixture
+async def import_history(sql, owner, api) -> dict[str, Any]:
+    """統計更新後才累積大量已結束的匯入，只有最後一個尚未完成。"""
+    event = await create_draft(api, owner)
+    await sql.execute("VACUUM ANALYZE import_jobs")
+    await sql.execute(
+        """
+        INSERT INTO import_jobs (event_id, file_name, file_format, content_hash, mode, status,
+                                 request_id, finished_at)
+        SELECT $1, 'a.csv', 'csv', sha256(number::text::bytea), 'all_or_nothing',
+               CASE WHEN number = $2 THEN 'pending' ELSE 'succeeded' END, 'req',
+               CASE WHEN number = $2 THEN NULL ELSE now() END
+        FROM generate_series(1, $2::int) AS number
+        """,
+        event["id"],
+        ROWS,
+    )
+    return event
+
+
+async def test_polling_for_unfinished_imports(api, import_history):
+    """每秒執行，不可讀過已結束的匯入。"""
+    assert await blocks_read(api, import_jobs.SELECT_UNFINISHED, {}) <= MAX_BLOCKS
+
+
+async def test_active_import_of_the_event(api, import_history):
+    parameters = {"event_id": import_history["id"]}
+    assert await blocks_read(api, active.SELECT_ACTIVE, parameters) <= MAX_BLOCKS

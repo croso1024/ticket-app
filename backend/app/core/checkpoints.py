@@ -46,6 +46,14 @@ class Checkpoint(StrEnum):
     ORDER_EXPIRY_LISTED = "orders.expire.listed"
     # worker 已鎖定逾時的訂單，尚未釋放座位
     ORDER_EXPIRY_LOCKED = "orders.expire.locked"
+    # 建立匯入 job 時已鎖定活動，尚未判斷重複檔案與進行中的匯入
+    IMPORT_CREATE_LOCKED = "imports.create.locked"
+    # worker 已取得匯入 job 的鎖，尚未確認 job 仍未完成
+    IMPORT_RUN_LOCKED = "imports.run.locked"
+    # worker 已寫入一批座位，尚未提交
+    IMPORT_BATCH_WRITTEN = "imports.run.batch_written"
+    # 座位與 job 的結果已提交，尚未放開 job 的鎖
+    IMPORT_COMMITTED = "imports.run.committed"
 
 
 class PauseGate:

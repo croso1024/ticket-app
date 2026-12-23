@@ -9,6 +9,7 @@
 !compose.yaml
 !.env.example
 !infra/gateway/nginx.conf
+!sample-data
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache

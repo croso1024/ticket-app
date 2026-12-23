@@ -125,8 +125,14 @@ FIND_WAITING = f"""
             WHERE status IN ('pending', 'running') ORDER BY id LIMIT 1
         )
     )
-    SELECT task, CAST(extract(epoch FROM now() - since) AS double precision) AS seconds
-    FROM waiting WHERE since < now() - make_interval(secs => :delay)
+    SELECT task, CAST(extract(epoch FROM now() - since) AS double precision) AS seconds, delay
+    FROM waiting CROSS JOIN LATERAL (
+        SELECT CASE task WHEN '{payment_jobs.REFUND_TASK_NAME}'
+                   THEN CAST(:refund_delay AS double precision)
+                   ELSE CAST(:delay AS double precision)
+               END AS delay
+    ) AS threshold
+    WHERE since < now() - make_interval(secs => delay)
 """
 _BATCH_TASKS = frozenset({import_jobs.TASK_NAME, export_jobs.TASK_NAME})
 # 執行中的 job 由 worker 持有鎖（Database.session_lock）。64 位元的鎖編號在 pg_locks 分成兩欄，
@@ -155,6 +161,8 @@ class Firing:
     value: float
     event_id: int | None = None
     event_title: str | None = None
+    # 同一規則的對象有不同門檻時使用，未提供時為規則的門檻
+    threshold: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +203,7 @@ def create_rules(settings: ApiSettings) -> Sequence[Rule]:
             partial(
                 _find_stalled_tasks,
                 delay=delay,
+                refund_delay=settings.alert_refund_delay_seconds,
                 payment_query_interval=settings.payment_query_interval_seconds,
             ),
         ),
@@ -246,12 +255,21 @@ async def _find_late_payments(connection: AsyncConnection, *, threshold: float) 
 
 
 async def _find_stalled_tasks(
-    connection: AsyncConnection, *, delay: float, payment_query_interval: float
+    connection: AsyncConnection,
+    *,
+    delay: float,
+    refund_delay: float,
+    payment_query_interval: float,
 ) -> Sequence[Firing]:
     result = await connection.execute(
-        text(FIND_WAITING), {"delay": delay, "payment_query_interval": payment_query_interval}
+        text(FIND_WAITING),
+        {
+            "delay": delay,
+            "refund_delay": refund_delay,
+            "payment_query_interval": payment_query_interval,
+        },
     )
-    stalled = [Firing(row.task, round(row.seconds, 1)) for row in result]
+    stalled = [Firing(row.task, round(row.seconds, 1), threshold=row.delay) for row in result]
     # 查詢 pg_locks 會短暫鎖住整個鎖表，因此只在有批次工作等待過久時執行
     if any(firing.target in _BATCH_TASKS for firing in stalled) and await connection.scalar(
         text(IS_BATCH_RUNNING)

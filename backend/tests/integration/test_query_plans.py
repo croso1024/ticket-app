@@ -443,7 +443,7 @@ async def test_stalled_tasks(api, sql, rush, import_history, export_history, sea
                CASE status WHEN 'paid' THEN NULL ELSE now() END, NULL
         FROM orders
     """)
-    parameters = {"delay": 0, "payment_query_interval": 10}
+    parameters = {"delay": 0, "refund_delay": 0, "payment_query_interval": 10}
     # 一次查詢七張表的狀態
     assert await blocks_read(api, rules.FIND_WAITING, parameters) <= 2 * MAX_BLOCKS
 

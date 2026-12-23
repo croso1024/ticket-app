@@ -152,7 +152,7 @@ A10 必須在 transaction 內取得鎖之後，重新確認操作者仍是啟用
 | `latency_p95` | 全站 | 超過 2 秒，且至少 20 個請求 |
 | `purchase_failure_rate` | 活動 | 超過 70%、至少 20 次下單，且活動仍有可購買的座位 |
 | `late_payment_rate` | 全站 | 超過 10%，且至少 5 筆太晚 |
-| `background_stalled` | 工作 | 等待超過 10 秒 |
+| `background_stalled` | 工作 | 等待超過 10 秒，退款為 30 秒 |
 
 `background_stalled` 的等待時間（M11）：
 

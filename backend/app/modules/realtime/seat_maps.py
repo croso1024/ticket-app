@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import Row, text
 
 from app.core.database import Database, query_deadline
-from app.modules.realtime.shared_reads import SharedReads
+from app.core.shared_reads import SharedReads
 
 # 10,000 個座位的配置壓縮後約 30KB
 MAX_CACHED_LAYOUTS = 32

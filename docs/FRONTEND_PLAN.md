@@ -61,7 +61,7 @@
 
 **交接：獨立審查與待決定的事項**
 
-所有畫面都已經由 PR #9 合併到 `main`。2026-12-23 由 4 個獨立的 agent 審查 `7438694..6567cad` 的全部改動，沒有找到嚴重的問題。12 個小問題已逐一重現並修正，改壞後測試仍會通過的保護也已補上測試，見 `AI_USAGE.md` 第 76～87 項。
+所有畫面都已經由 PR #9 合併到 `main`。2026-12-23 由 4 個獨立的 agent 審查 `7438694..6567cad` 的全部改動，沒有找到嚴重的問題。12 個小問題已逐一重現並修正，改壞後測試仍會通過的保護也已補上測試，見 `docs/AI_ERROR_LOG.md` 第 76～87 項。
 
 審查與修正只以 mock 驗證。修正之後的完整測試已全部通過（見 [PLAN.md](PLAN.md)「目前狀態」），但尚未以真正的 API 或瀏覽器再次操作。
 
@@ -134,7 +134,7 @@ docker compose -p ticket-app-frontend-test -f compose.test.yaml run --build --rm
 - **MIME 類型**：`nginx.conf` 的 `default_type` 為 `application/json`，且沒有載入 `mime.types`。直接提供檔案時，瀏覽器會拒絕執行 JavaScript。
 - **回應標頭**：在 `location` 內使用 `add_header`，會取代外層所有的 `add_header`，包含 `X-Request-ID`。
 - **快取**：Gateway 目前對所有非 API 的回應加上 `no-store`。檔名含雜湊的資源可以長期快取，`index.html` 不可以。
-- **檔案權限**：這台電腦的 shell 使用 `umask 077`，複製到映像檔的檔案可能無法由 Nginx 讀取。`backend/Dockerfile` 曾因此無法啟動，解法見 `AI_USAGE.md` 第 14 項。
+- **檔案權限**：這台電腦的 shell 使用 `umask 077`，複製到映像檔的檔案可能無法由 Nginx 讀取。`backend/Dockerfile` 曾因此無法啟動，解法見 `docs/AI_ERROR_LOG.md` 第 14 項。
 - **建置範圍**：`gateway` 目前以 `./infra/gateway` 建置，讀取不到 `frontend/`。改以 repo 根目錄建置時需要對應的 dockerignore。測試映像檔的 `infra/tests/Dockerfile.dockerignore` 只允許列出的路徑，同樣不包含 `frontend/`。
 - **對外的 port**：只有 Gateway 可以對外開放，`test_deployment.py` 會檢查。
 

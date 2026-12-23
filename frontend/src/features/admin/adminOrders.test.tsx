@@ -206,6 +206,21 @@ test('篩選活動、使用者與多個狀態，並存放在網址', async () =>
   expect(currentPath()).toBe('/admin/orders?user_id=42')
 })
 
+test.each([
+  ['訂單狀態', 'status=pending_payment', '.ant-select-clear'],
+  ['活動編號', 'event_id=1', '.ant-input-clear-icon'],
+])('輸入使用者編號後直接清除「%s」，兩者都會套用', async (_, search, clearSelector) => {
+  const { mock } = startTicketing('admin')
+  placeOrder(mock, 1)
+  const order = placeOrder(mock, 1, 'A', other)
+  const { user, currentPath } = renderApp(`/admin/orders?${search}`)
+  await loadedRows(2)
+  await user.type(screen.getByRole('searchbox', { name: '使用者編號' }), '42')
+  await user.click(document.querySelector(clearSelector) as HTMLElement)
+  await waitFor(() => expect(currentPath()).toBe('/admin/orders?user_id=42'))
+  await waitFor(() => expect(orderLinks()).toEqual([String(order.id)]))
+})
+
 test('由網址還原篩選，忽略不存在與重複的狀態', async () => {
   const { mock } = startTicketing('admin')
   placeOrder(mock, 1)

@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Button, Empty, Select, Table, type TableColumnsType } from 'antd'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 
 import type { AllOrdersFilter } from '@/api/orders'
@@ -37,16 +37,22 @@ export function AdminOrdersPage() {
   const [params, setParams] = useSearchParams()
   const { event, user, statuses } = readFilter(params)
 
-  const change = (name: string, values: string[]) =>
-    setParams((current) => {
-      const next = new URLSearchParams(current)
-      next.delete(name)
-      values.forEach((value) => next.append(name, value))
-      return next
-    })
+  // 清除一個條件時，另一個輸入框會在同一個事件內失去 focus 並套用。setParams 不會累加先前的修改，
+  // 後者會蓋掉前者，因此自行保留最新的內容
+  const latest = useRef(params)
+  useLayoutEffect(() => {
+    latest.current = params
+  }, [params])
+  const change = (name: string, values: string[]) => {
+    const next = new URLSearchParams(latest.current)
+    next.delete(name)
+    values.forEach((value) => next.append(name, value))
+    latest.current = next
+    setParams(next)
+  }
   const changeId = (name: string, value: string) => {
     const text = value.trim()
-    if (text !== (params.get(name)?.trim() ?? '')) change(name, text ? [text] : [])
+    if (text !== (latest.current.get(name)?.trim() ?? '')) change(name, text ? [text] : [])
   }
 
   return (

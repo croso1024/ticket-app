@@ -21,6 +21,7 @@ from app.modules.events.models import (
     EventSort,
     EventStatus,
     PublishEventRequest,
+    UpdateEventRequest,
 )
 
 router = create_router(prefix="/events", tags=["活動"])
@@ -76,6 +77,30 @@ async def create_event(
 async def get_event(event_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep) -> Event:
     """草稿只有建立者與 Admin 看得到，其他人會得到 `not_found`。"""
     return await service.get_event(runtime.db, user, event_id)
+
+
+@router.patch(
+    "/{event_id}",
+    summary="修改活動",
+    responses=documented_errors(
+        ErrorCode.NOT_FOUND,
+        ErrorCode.EVENT_ALREADY_PUBLISHED,
+        ErrorCode.VERSION_CONFLICT,
+        ErrorCode.IMPORT_IN_PROGRESS,
+        ErrorCode.ZONE_HAS_SEATS,
+    ),
+)
+@requires(Role.ADMIN, Role.USER)
+async def update_event(
+    event_id: ResourceId, body: UpdateEventRequest, user: CurrentUserDep, runtime: RuntimeDep
+) -> Event:
+    """只限建立者與 Admin。只需提供 `version` 與要修改的欄位。
+
+    `zones` 必須是完整的清單，不在清單中的區域會被移除。發布後不可修改 `zones` 與售票時間。
+    """
+    event = await service.update_event(runtime.db, user, event_id, body)
+    runtime.logs.info("event_updated", event_id=event.id, version=event.version)
+    return event
 
 
 @router.post(

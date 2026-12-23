@@ -34,6 +34,7 @@
 |---|---|
 | 付款 | 同時最多一筆處理中的付款，重送會得到 `payment_in_progress`。請求逾時後，前端先重新取得訂單，再決定是否重送 |
 | 取消、發布、提前結束售票 | 已完成時回覆 200，不重複處理 |
+| 修改活動 | 已完成時回覆 `version_conflict`，重新取得活動即可確認 |
 | 匯入 | 以檔案內容判斷，回傳既有的 job |
 | 建立活動、匯出 | 會多建立一筆，不影響正確性 |
 
@@ -110,8 +111,10 @@
   - 每一筆與單一活動的格式相同，只少了 `server_time`。翻頁期間有新增或修改時的保證見 E13。
 - **修改**
   - 已發布後，內容只要包含 `zones`、`sale_starts_at` 或 `sale_ends_at` 即回覆 `event_already_published`，不比較值是否相同。
-  - `zones` 為完整清單，以 `zone_code` 對應既有的區域。移除已有座位的區域時回覆 `zone_has_seats`；變更代碼視為移除後新增。
+  - `zones` 為完整清單，以 `zone_code` 對應既有的區域。移除已有座位的區域時回覆 `zone_has_seats`；變更代碼視為移除後新增。順序見 E14。
+  - 除了 `version`，至少需要提供一個欄位（E16）。只提供其中一個售票時間時，與既有的另一個時間比較。
   - 匯入執行中只拒絕修改 `zones`，其餘欄位可照常修改。
+  - 同時不符合多項時，依序為 `event_already_published`、`version_conflict`、`validation_failed`（售票時間）、`import_in_progress`、`zone_has_seats`（E15）。
 - **發布**：先檢查資源與權限，再依序判斷下列條件，遇到第一個符合的即回覆：
   1. 已發布：200 與目前的內容，不比對 `version`。發布成功但回應遺失時，重送使用的仍是舊的 `version`。
   2. `version_conflict`

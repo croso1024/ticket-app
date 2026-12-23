@@ -1,16 +1,19 @@
-"""活動的建立、讀取與發布，以及其他模組共用的可見性與權限規則。"""
+"""活動的建立、修改與發布，以及其他模組共用的可見性與權限規則。"""
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.checkpoints import Checkpoint, checkpoint
 from app.core.database import Database
-from app.core.errors import AppError, ErrorCode
+from app.core.errors import AppError, ErrorCode, field_error
 from app.modules.auth.roles import Role
 from app.modules.auth.service import User
-from app.modules.events.models import CreateEventRequest, Event, SaleStatus
-from app.modules.events.zones import save_zones
+from app.modules.events.models import CreateEventRequest, Event, SaleStatus, UpdateEventRequest
+from app.modules.events.zones import replace_zones, save_zones
 from app.modules.seat_import.active import ensure_no_active_import
+
+# 發布後不可再修改（E1）
+_DRAFT_ONLY_FIELDS = frozenset({"zones", "sale_starts_at", "sale_ends_at"})
 
 # clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次
 _CLOCK = "(SELECT clock_timestamp() AS server_time) AS clock"
@@ -71,6 +74,34 @@ async def create_event(db: Database, user: User, request: CreateEventRequest) ->
 
 async def get_event(db: Database, user: User, event_id: int) -> Event:
     async with db.autocommit() as connection:
+        return await load_visible_event(connection, user, event_id)
+
+
+async def update_event(
+    db: Database, user: User, event_id: int, request: UpdateEventRequest
+) -> Event:
+    """修改有提供的欄位。檢查的順序見 E15。"""
+    async with db.transaction() as connection:
+        # 同時修改時於此排隊，後取得鎖的一方會發現 version 已改變
+        await lock_event(connection, event_id)
+        await checkpoint(Checkpoint.EVENT_UPDATE_LOCKED)
+        event = await load_visible_event(connection, user, event_id)
+        ensure_can_manage(user, event)
+        if event.status == "published" and request.model_fields_set & _DRAFT_ONLY_FIELDS:
+            raise AppError(ErrorCode.EVENT_ALREADY_PUBLISHED)
+        _ensure_version(event, request.version)
+        _ensure_sale_period(event, request)
+        if request.zones is not None:
+            # I2：匯入以開始時的區域檢查檔案
+            await ensure_no_active_import(connection, event_id)
+            await replace_zones(connection, event_id, request.zones)
+        changes = request.model_dump(exclude_unset=True, exclude={"version", "zones"})
+        # 欄位名稱來自 UpdateEventRequest 的定義，不是使用者的輸入
+        assignments = "".join(f"{column} = :{column}, " for column in changes)
+        await connection.execute(
+            text(f"UPDATE events SET {assignments} version = version + 1 WHERE id = :id"),
+            {"id": event_id, **changes},
+        )
         return await load_visible_event(connection, user, event_id)
 
 
@@ -164,6 +195,19 @@ def _is_manager(user: User, *, created_by: int) -> bool:
 def _ensure_version(event: Event, version: int) -> None:
     if event.version != version:
         raise AppError(ErrorCode.VERSION_CONFLICT, details={"current_version": event.version})
+
+
+def _ensure_sale_period(event: Event, request: UpdateEventRequest) -> None:
+    """只修改其中一個時間時，必須與另一個既有的時間比較。"""
+    if request.sale_starts_at is None and request.sale_ends_at is None:
+        # 未開賣就提前結束售票的活動，結束早於開始（E3），仍可修改標題等欄位
+        return
+    starts_at = request.sale_starts_at or event.sale_starts_at
+    ends_at = request.sale_ends_at or event.sale_ends_at
+    if ends_at <= starts_at:
+        if request.sale_ends_at is None:
+            raise field_error("sale_starts_at", "必須早於售票結束時間")
+        raise field_error("sale_ends_at", "必須晚於開賣時間")
 
 
 async def _has_seats(connection: AsyncConnection, event_id: int) -> bool:

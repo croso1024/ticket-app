@@ -1,9 +1,9 @@
 """活動的資料格式（docs/API.md「活動」）。"""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 from pydantic.functional_validators import AfterValidator
 from pydantic_core import PydanticCustomError
 
@@ -70,6 +70,29 @@ class CreateEventRequest(_SalePeriod):
     sale_starts_at: Timestamp
     sale_ends_at: Timestamp
     zones: Zones
+
+
+# 沒有提供的欄位為 None。型別不含 None，因此明確傳入 null 時視為錯誤，不會誤認為沒有提供
+_OMITTED: Any = Field(default_factory=lambda: None)
+
+
+class UpdateEventRequest(_SalePeriod):
+    """只包含要修改的欄位，至少一個。"""
+
+    version: Version
+    title: Title = _OMITTED
+    description: Description = _OMITTED
+    category: Category = _OMITTED
+    venue: Venue = _OMITTED
+    sale_starts_at: Timestamp = _OMITTED
+    sale_ends_at: Timestamp = _OMITTED
+    zones: Zones = _OMITTED
+
+    @model_validator(mode="after")
+    def _has_changes(self) -> Self:
+        if self.model_fields_set <= {"version"}:
+            raise PydanticCustomError("no_changes", "至少需要一個要修改的欄位")
+        return self
 
 
 class PublishEventRequest(RequestBody):

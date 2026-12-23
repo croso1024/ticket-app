@@ -1,4 +1,4 @@
-import type { SeatStatus } from '@/api/types'
+import type { SeatStatus, User } from '@/api/types'
 import { AuthMock, MOCK_USERS } from '@/mocks/auth'
 import { SeatStreamMock } from '@/mocks/seatHandlers'
 import { regularZone, TicketingMock } from '@/mocks/ticketing'
@@ -28,7 +28,7 @@ export function startTicketing(role: keyof typeof MOCK_USERS = 'user') {
 let keyCount = 0
 
 /** 不經由畫面建立訂單。 */
-export function placeOrder(mock: TicketingMock, quantity = 2, zone_code = 'A', user = MOCK_USERS.user) {
+export function placeOrder(mock: TicketingMock, quantity = 2, zone_code = 'A', user: User = MOCK_USERS.user) {
   return mock.createOrder(user, { event_id: 1, zone_code, quantity }, `setup-${++keyCount}`).order
 }
 

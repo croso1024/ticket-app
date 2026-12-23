@@ -6,6 +6,10 @@
   padding: 26px 28px;
 }
 
+.others {
+  min-height: 330px;
+}
+
 .title {
   display: flex;
   align-items: center;

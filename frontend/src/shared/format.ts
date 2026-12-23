@@ -48,6 +48,18 @@ export function formatSeat(seat: { zone_code: string; row_label: string; seat_nu
   return `${seat.zone_code} 區 ${seat.row_label} 排 ${seat.seat_number} 號`
 }
 
+/** 相同一排的座位合併，例如 `A 區 26 排 24、25 號`。 */
+export function formatSeatRows(
+  seats: { zone_code: string; row_label: string; seat_number: number }[],
+): string[] {
+  const rows = new Map<string, number[]>()
+  for (const { zone_code, row_label, seat_number } of seats) {
+    const row = `${zone_code} 區 ${row_label} 排`
+    rows.set(row, [...(rows.get(row) ?? []), seat_number])
+  }
+  return [...rows].map(([row, numbers]) => `${row} ${numbers.join('、')} 號`)
+}
+
 /** 每筆訂單的上限，同時也是每人每場活動的上限（B9）。只用於畫面，是否超過由後端判斷。 */
 export const MAX_SEATS = 4
 

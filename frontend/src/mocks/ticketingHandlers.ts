@@ -1,7 +1,7 @@
 import { http, HttpResponse, type JsonBodyType, type RequestHandler } from 'msw'
 
 import type { OrderRequest } from '@/api/orders'
-import type { EventContent, User } from '@/api/types'
+import type { EventContent, OrderStatus, User } from '@/api/types'
 
 import { api, errorResponse, pageOf, type CurrentUser } from './http'
 import { Rejection, type TicketingMock } from './ticketing'
@@ -107,6 +107,37 @@ export function eventHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
   ]
 }
 
+const ORDER_STATUSES: OrderStatus[] = [
+  'pending_payment',
+  'payment_processing',
+  'paid',
+  'cancelled',
+  'expired',
+]
+
+/** 訂單列表的篩選，不合法時與後端相同，回覆 `validation_failed`。 */
+function orderFilter(query: URLSearchParams) {
+  const fields: { field: string; message: string }[] = []
+  const readId = (field: string) => {
+    const value = query.get(field)
+    if (value === null) return null
+    if (!/^\d+$/.test(value) || BigInt(value) < 1n || BigInt(value) >= 2n ** 63n) {
+      fields.push({ field, message: '格式不正確' })
+    }
+    return Number(value)
+  }
+  const eventId = readId('event_id')
+  const userId = readId('user_id')
+  const statuses = query.getAll('status')
+  statuses.forEach((status, index) => {
+    if (!ORDER_STATUSES.some((item) => item === status)) {
+      fields.push({ field: `status.${index}`, message: '格式不正確' })
+    }
+  })
+  if (fields.length > 0) throw new Rejection(422, 'validation_failed', { fields })
+  return { eventId, userId, statuses }
+}
+
 export function orderHandlers(mock: TicketingMock, currentUser: CurrentUser): RequestHandler[] {
   const exceptViewer = true
   return [
@@ -127,16 +158,22 @@ export function orderHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
     }),
     http.get(api('/orders'), ({ request }) => {
       const query = new URL(request.url).searchParams
-      const eventId = query.get('event_id')
       return respond(
         currentUser,
-        (user) =>
-          page(
-            mock.listOrders(user, eventId === null ? null : Number(eventId), query.getAll('status')),
-            query,
-          ),
+        (user) => {
+          const { eventId, statuses } = orderFilter(query)
+          return page(mock.listOrders(user, eventId, statuses), query)
+        },
         { exceptViewer },
       )
+    }),
+    http.get(api('/admin/orders'), ({ request }) => {
+      const query = new URL(request.url).searchParams
+      return respond(currentUser, (user) => {
+        if (user.role !== 'admin') throw new Rejection(403, 'forbidden')
+        const { eventId, userId, statuses } = orderFilter(query)
+        return page(mock.listAllOrders(userId, eventId, statuses), query)
+      })
     }),
     http.get(api('/orders/:id'), ({ params }) =>
       respond(currentUser, (user) => mock.getOrder(user, idOf(params)) as unknown as JsonBodyType, {

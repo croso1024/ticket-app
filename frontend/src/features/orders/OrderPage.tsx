@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link, useLocation } from 'react-router'
 
 import { ApiError } from '@/api/errors'
 import type { Order } from '@/api/types'
@@ -13,6 +14,22 @@ import styles from './OrderPage.module.css'
 import { OrderPanel } from './OrderPanel'
 import { orderQuery } from './queries'
 
+/** 由訂單管理開啟訂單時，以路由的 state 記住當時的篩選，供返回使用。 */
+export const openedFromAdminOrders = (search: string) => ({ adminOrdersSearch: search })
+
+function AdminOrdersLink() {
+  const state = useLocation().state as { adminOrdersSearch?: unknown } | null
+  const search = state?.adminOrdersSearch
+  return (
+    <Link
+      to={{ pathname: '/admin/orders', search: typeof search === 'string' ? search : '' }}
+      className={styles.back}
+    >
+      返回訂單管理
+    </Link>
+  )
+}
+
 export function OrderPage() {
   const id = useIdParam('orderId')
   if (id === null) return <PageError error={new ApiError('not_found')} />
@@ -26,13 +43,15 @@ function OrderDetail({ id }: { id: number }) {
   if (order === undefined) {
     return error ? <PageError error={error} onRetry={() => void refetch()} /> : <PageLoading />
   }
+  const isOwn = order.user.id === user.id
   return (
     <main className={`${ui.page} ${ui.narrow}`}>
       <div>
+        {!isOwn && <AdminOrdersLink />}
         <h1>{order.event.title}</h1>
         <span className={ui.secondary}>
           訂單 {order.id}，建立於 {formatDateTime(order.created_at)}
-          {order.user.id !== user.id && `，購買人 ${order.user.email}`}
+          {!isOwn && `，購買人 ${order.user.email}`}
         </span>
       </div>
       <div className={styles.columns}>

@@ -128,7 +128,8 @@
 | `GET /events/{event_id}/seats/status` | 座位狀態與 `seq` | ✓ | 已發布，或建立者 | 已發布 | ✗ | 200 | | E5、R1、R4 |
 | `WS /events/{event_id}/seats/stream` | 即時座位事件 | ✓ | 已發布，或建立者 | 已發布 | ✗ | 101 | 見[第四節](#websocket) | A4、A14、R2～R6 |
 
-座位配置在發布後以 `Cache-Control: private, max-age=86400` 快取；草稿仍可能匯入新座位，因此為 `no-store`。
+- **座位配置**：發布後不再改變，帶有 `ETag` 與 `Cache-Control: private, no-cache`。瀏覽器每次以 `If-None-Match` 確認，沒有改變時回覆 304，不重新傳送內容。草稿仍可能匯入新座位，因此為 `no-store`，也沒有 `ETag`。
+- **壓縮**：兩者在請求的 `Accept-Encoding` 包含 `gzip` 時都會壓縮。10,000 個座位的狀態由 475KB 縮為約 50KB。
 
 ### 座位匯入
 
@@ -541,5 +542,6 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 重送成功的訂單 | `server_time` 使用目前時間，並加上 `Idempotency-Replayed` | 保存的時間會讓倒數錯誤 |
 | WebSocket 找不到活動 | 先接受再以 `4404` 關閉 | 瀏覽器讀不到握手失敗的原因 |
 | 匯出 job 的存取 | job 建立者與 Admin，並重新檢查報表權限 | 角色可能在匯出後改變 |
+| 座位配置的快取 | 以 `ETag` 確認，不設定期限 | 重新建立資料庫後活動編號會由 1 重新開始，設定期限時，瀏覽器會將先前的座位圖用於另一場活動 |
 | `seat_number` | 正整數；`row_label` 與 `zone_code` 為文字 | 題目未規定型別；整數才能確定座位的順序，也避免 `1` 與 `01` 被視為不同座位 |
 | 檔案上限 | 20MB 以 20 × 1024 × 1024 bytes 計算 | 題目未規定；採較寬的解讀 |

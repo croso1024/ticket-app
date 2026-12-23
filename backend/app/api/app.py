@@ -16,6 +16,8 @@ from app.modules.events.router import router as events_router
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
+from app.modules.realtime.router import router as seats_router
+from app.modules.realtime.seat_maps import SeatMaps
 from app.modules.seat_import.router import router as imports_router
 from app.runtime import capture_library_logs, create_runtime
 
@@ -33,6 +35,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
             if capture_logs:
                 capture_library_logs(runtime.logs)
             app.state.runtime = runtime
+            app.state.seat_maps = SeatMaps(runtime.db)
             yield
 
     app = FastAPI(
@@ -50,6 +53,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
     for router in (
         auth_router,
         events_router,
+        seats_router,
         imports_router,
         orders_router,
         admin_orders_router,

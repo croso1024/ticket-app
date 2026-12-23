@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
-from app.modules.realtime import numbering
+from app.modules.realtime import numbering, seat_maps
 from app.modules.seat_import import active
 from app.modules.seat_import import jobs as import_jobs
 from tests.support.accounts import sign_in
@@ -210,3 +210,9 @@ async def test_numbering_a_batch(api, sql, seat_event_history):
     parameters = {"event_id": seat_event_history, "limit": 5}
     # 每筆都要更新資料與三個索引
     assert await blocks_read(api, numbering.NUMBER_BATCH, parameters) <= 3 * MAX_BLOCKS
+
+
+async def test_seat_status_does_not_read_past_events(api, seat_event_history):
+    """開賣後事件持續累積，取得序號的成本不可隨之增加。這場活動沒有座位。"""
+    parameters = {"event_id": seat_event_history}
+    assert await blocks_read(api, seat_maps.SELECT_STATUS, parameters) <= MAX_BLOCKS

@@ -1,0 +1,35 @@
+
+虛擬使用者 3000，實際執行 61.0 秒，鎖位時間最長 10 秒
+RPS：1442
+錯誤率（不含 409）：0.000%
+購票失敗率（M7）：28.4%
+
+延遲 p50 / p95 / p99 / 最大，單位為毫秒
+  全部：8 / 121 / 1478 / 2220（88006 次）
+  create_order：11 / 1184 / 1813 / 2220（26520 次）
+  start_payment：11 / 86 / 413 / 1487（14362 次）
+  get_order：3 / 39 / 215 / 1299（23947 次）
+  cancel_order：8 / 50 / 132 / 979（9009 次）
+  list_orders：3 / 29 / 84 / 289（14168 次）
+  建立連線前的等待：0 / 0 / 111 / 159（88006 次）
+
+下單的結果
+  created：18989
+  seats_unavailable：7531
+  purchase_limit_exceeded：0
+  idempotency_in_progress：0
+  failed：0
+  重送後取得先前的結果：0
+訂單的結局
+  paid：12539
+  cancelled：2782
+  abandoned：2462
+  expired：89
+  refunded：6227
+失敗的請求
+  no_response：0
+  500：0
+  502：0
+  503：0
+  504：0
+  other：0

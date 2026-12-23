@@ -1,0 +1,38 @@
+補充查詢：情境 A 各輪中，API 處理超過 468 毫秒的請求有多少集中在開賣後 3 秒內。
+
+- 不是 run.sh 的輸出。正式壓測全部結束後，於保留的資料庫以唯讀查詢取得，沒有重跑壓測。
+- 來源為 API 每秒寫入的 metric_seconds，由開賣（該活動第一次有人下單的那一秒）起算 65 秒。
+- 包含付款回呼，因此請求數多於 k6；時間為請求在 API 內的時間，不含 Gateway 與網路。
+- 延遲以區間記錄，468 毫秒是最接近 0.5 秒的區間邊界。
+
+ round | requests | over_468ms | over_468ms_in_first_3s | percent 
+-------+----------+------------+------------------------+---------
+ 01-a  |   102543 |       1953 |                   1883 |    96.4
+ 02-a  |   103141 |       1744 |                   1744 |   100.0
+ 03-a  |   103497 |       1815 |                   1753 |    96.6
+ 06-ab |   103110 |       2306 |                   2082 |    90.3
+ 07-a2 |    85351 |      22285 |                    310 |     1.4
+(5 rows)
+
+查詢：
+
+WITH rounds AS (
+    -- 開賣：該活動第一次有人下單的那一秒
+    SELECT event_id, min(second) AS opened FROM order_metric_seconds
+    WHERE event_id IN (1, 2, 3, 6, 7) GROUP BY event_id
+), seconds AS (
+    SELECT event_id, extract(epoch FROM metric.second - opened)::int AS offset_seconds,
+           sum(request_count) AS requests,
+           -- 第 46 個區間起，即超過 1.15^44 = 468 毫秒
+           sum((SELECT sum(count) FROM unnest(latency_buckets) WITH ORDINALITY AS item (count, position)
+                WHERE position >= 46)) AS slow
+    FROM rounds JOIN metric_seconds AS metric
+      ON metric.second >= opened AND metric.second < opened + interval '65 seconds'
+    GROUP BY event_id, offset_seconds
+)
+SELECT (ARRAY['01-a', '02-a', '03-a', '04-b', '05-b', '06-ab', '07-a2'])[event_id] AS round,
+       sum(requests) AS requests,
+       sum(slow) AS over_468ms,
+       sum(slow) FILTER (WHERE offset_seconds < 3) AS over_468ms_in_first_3s,
+       round(100.0 * sum(slow) FILTER (WHERE offset_seconds < 3) / sum(slow), 1) AS percent
+FROM seconds GROUP BY event_id ORDER BY event_id;

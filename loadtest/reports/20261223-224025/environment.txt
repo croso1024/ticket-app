@@ -1,0 +1,10 @@
+commit：564b9c148229b966cffd22f060ef9dffbb335968
+開始時間：2026-12-23 22:40:40 +0800
+作業系統：Darwin 25.5.0 arm64
+CPU：Apple M4 Pro，12 核心
+記憶體：48 GB
+macOS：26.5.2
+Docker：29.8.2（OrbStack），12 CPU，16818667520 bytes
+Compose：5.5.0
+k6：k6 v2.4.0 (commit/dd9395906d, go1.27.3, linux/arm64)
+PostgreSQL：18.7 (Debian 18.7-1.pgdg13+5)

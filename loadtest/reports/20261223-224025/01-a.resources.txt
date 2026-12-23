@@ -1,0 +1,20 @@
+api-1                CPU 平均   67%、最高   79%，記憶體最高   114 MiB（25 次）
+api-2                CPU 平均   68%、最高   80%，記憶體最高   114 MiB（25 次）
+api-3                CPU 平均   67%、最高   81%，記憶體最高   114 MiB（25 次）
+api-4                CPU 平均   68%、最高   80%，記憶體最高   110 MiB（25 次）
+gateway-1            CPU 平均   13%、最高   15%，記憶體最高    58 MiB（25 次）
+k6                   CPU 平均   36%、最高   87%，記憶體最高  1268 MiB（25 次）
+payment-service-1    CPU 平均   36%、最高   55%，記憶體最高    55 MiB（25 次）
+postgres-1           CPU 平均  191%、最高  284%，記憶體最高   448 MiB（25 次）
+worker-batch-1       CPU 平均    0%、最高    0%，記憶體最高    64 MiB（25 次）
+worker-short-1       CPU 平均   18%、最高   35%，記憶體最高    67 MiB（25 次）
+API 的資料庫連線平均：執行中 10.8，等待鎖 0.0，transaction 中等待 API 5.6，全部 40
+/ticket-app-loadtest-api-1 重啟 0 次，OOM false
+/ticket-app-loadtest-api-2 重啟 0 次，OOM false
+/ticket-app-loadtest-api-3 重啟 0 次，OOM false
+/ticket-app-loadtest-api-4 重啟 0 次，OOM false
+/ticket-app-loadtest-gateway-1 重啟 0 次，OOM false
+/ticket-app-loadtest-payment-service-1 重啟 0 次，OOM false
+/ticket-app-loadtest-postgres-1 重啟 0 次，OOM false
+/ticket-app-loadtest-worker-batch-1 重啟 0 次，OOM false
+/ticket-app-loadtest-worker-short-1 重啟 0 次，OOM false

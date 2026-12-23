@@ -15,6 +15,8 @@ class RequestContext:
     parent_request_id: str | None = None
     user_id: int | None = None
     error_code: str | None = None
+    # 上傳或下載檔案，所需時間取決於使用者的網路，因此不計入延遲的指標
+    is_file_transfer: bool = False
 
 
 _FAILED_CONTEXT = "__request_context__"
@@ -32,6 +34,13 @@ def current_request_id() -> str:
     if context is None or context.request_id is None:
         raise RuntimeError("目前沒有正在處理的請求")
     return context.request_id
+
+
+def mark_file_transfer() -> None:
+    """由上傳與下載檔案的端點在開始傳送之前呼叫。"""
+    context = _current.get()
+    if context is not None:
+        context.is_file_transfer = True
 
 
 def get_failed_context(error: Exception) -> RequestContext | None:

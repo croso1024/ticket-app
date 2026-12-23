@@ -8,6 +8,7 @@ from app.api.dependencies import RuntimeDep
 from app.api.pagination import CursorParam, LimitParam
 from app.api.responses import documented_errors
 from app.api.schemas import ResourceId
+from app.core.context import mark_file_transfer
 from app.core.errors import ErrorCode
 from app.modules.reports import service
 from app.modules.reports.models import CreateExportRequest, ExportJob, ExportJobList
@@ -86,6 +87,7 @@ async def download_report(
     event_id: ResourceId, export_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep
 ) -> StreamingResponse:
     """只限 job 的建立者與 Admin，且目前仍有此活動的報表權限。完成後 24 小時內可下載。"""
+    mark_file_transfer()
     report = await service.open_report(runtime.db, user, event_id, export_id)
     return StreamingResponse(
         report.chunks,

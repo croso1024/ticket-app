@@ -8,6 +8,7 @@ from app.api.dependencies import RuntimeDep
 from app.api.pagination import CursorParam, LimitParam
 from app.api.responses import documented_errors
 from app.api.schemas import ResourceId
+from app.core.context import mark_file_transfer
 from app.core.errors import ErrorCode
 from app.modules.auth.roles import Role
 from app.modules.seat_import import service
@@ -46,6 +47,7 @@ async def create_import(
 
     上傳相同的檔案時回覆 200 與既有的 job，不會重複匯入。
     """
+    mark_file_transfer()
     # 接收檔案可能需要很久，期間不可持有資料庫連線
     async with receive_upload(request) as upload:
         job, is_new = await service.create_import(runtime.db, user, event_id, upload)
@@ -96,6 +98,7 @@ async def download_errors(
     event_id: ResourceId, import_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep
 ) -> StreamingResponse:
     """job 成功或失敗後皆可下載，沒有錯誤時只有標題列。只限活動的建立者與 Admin。"""
+    mark_file_transfer()
     report = await service.open_error_report(runtime.db, user, event_id, import_id)
     return StreamingResponse(
         report,

@@ -156,6 +156,11 @@ async def _finish_payment(
         await request_refund(connection, payment_id)
         return
     await connection.execute(
-        text("UPDATE payments SET status = :status, next_attempt_at = NULL WHERE id = :id"),
-        {"id": payment_id, "status": status},
+        text("""
+            UPDATE payments
+            SET status = :status, next_attempt_at = NULL,
+                succeeded_at = CASE WHEN :is_succeeded THEN clock_timestamp() END
+            WHERE id = :id
+        """),
+        {"id": payment_id, "status": status, "is_succeeded": status == "succeeded"},
     )

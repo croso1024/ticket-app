@@ -1,4 +1,4 @@
-"""所有請求共用的處理：request_id、存取日誌、未預期的錯誤。"""
+"""所有請求共用的處理：request_id、存取日誌、每秒指標、未預期的錯誤。"""
 
 import asyncio
 import re
@@ -18,6 +18,7 @@ from app.core.context import RequestContext, bind_context
 from app.core.database import describe_unavailable, is_database_unavailable
 from app.core.errors import ErrorCode
 from app.core.logs import ServiceLogger, format_exception
+from app.modules.monitoring.collector import MetricsCollector
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
@@ -35,11 +36,14 @@ class RequestContextMiddleware:
         app: ASGIApp,
         *,
         get_logs: Callable[[], ServiceLogger],
+        get_metrics: Callable[[], MetricsCollector],
         unlogged_paths: frozenset[str],
     ) -> None:
         self._app = app
-        # 日誌元件在應用程式啟動時才建立，因此以函式取得
+        # 以下元件在應用程式啟動時才建立，因此以函式取得
         self._get_logs = get_logs
+        self._get_metrics = get_metrics
+        # 也不計入指標
         self._unlogged_paths = unlogged_paths
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -106,6 +110,7 @@ class RequestContextMiddleware:
         logs = self._get_logs()
         started = time.perf_counter()
         status_code: int | None = None
+        is_interrupted = False
 
         async def send_with_headers(message: Message) -> None:
             nonlocal status_code
@@ -125,6 +130,7 @@ class RequestContextMiddleware:
             code = self._log_unhandled(logs, error)
             if status_code is not None:
                 # 已開始回應，無法再改為錯誤格式，只能讓伺服器中斷連線
+                is_interrupted = True
                 raise
             await error_response(code)(scope, receive, send_with_headers)
         except asyncio.CancelledError:
@@ -132,10 +138,29 @@ class RequestContextMiddleware:
             if status_code is None:
                 response = error_response(ErrorCode.SERVICE_UNAVAILABLE)
                 await response(scope, receive, send_with_headers)
+            else:
+                is_interrupted = True
             raise
         finally:
             if scope["path"] not in self._unlogged_paths:
-                self._log_access(logs, scope, context, status_code, started)
+                duration_ms = (time.perf_counter() - started) * 1000
+                self._log_access(logs, scope, context, status_code, duration_ms)
+                self._count_request(context, status_code, duration_ms, is_interrupted)
+
+    def _count_request(
+        self,
+        context: RequestContext,
+        status_code: int | None,
+        duration_ms: float,
+        is_interrupted: bool,
+    ) -> None:
+        """`is_interrupted` 代表開始回應後才發生系統錯誤，此時狀態碼仍是成功。"""
+        # 沒有狀態碼代表客戶端先離開，所需時間由客戶端決定
+        has_latency = status_code is not None and not context.is_file_transfer
+        self._get_metrics().record_request(
+            is_error=is_interrupted or (status_code is not None and status_code >= 500),
+            duration_ms=duration_ms if has_latency else None,
+        )
 
     @staticmethod
     def _log_unhandled(logs: ServiceLogger, error: Exception) -> ErrorCode:
@@ -155,7 +180,7 @@ class RequestContextMiddleware:
         scope: Scope,
         context: RequestContext,
         status_code: int | None,
-        started: float,
+        duration_ms: float,
     ) -> None:
         # 沒有狀態碼代表在回應前就中斷
         log = logs.error if status_code is not None and status_code >= 500 else logs.info
@@ -166,5 +191,5 @@ class RequestContextMiddleware:
             status_code=status_code,
             error_code=context.error_code,
             user_id=context.user_id,
-            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            duration_ms=round(duration_ms, 2),
         )

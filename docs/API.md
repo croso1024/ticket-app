@@ -35,7 +35,8 @@
 | 付款 | 同時最多一筆處理中的付款，重送會得到 `payment_in_progress`。請求逾時後，前端先重新取得訂單，再決定是否重送 |
 | 取消、發布、提前結束售票 | 已完成時回覆 200，不重複處理 |
 | 匯入 | 以檔案內容判斷，回傳既有的 job |
-| 建立活動、匯出 | 會多建立一筆，不影響正確性 |
+| 匯出 | 尚未完成時回傳既有的 job，已完成時另外建立一筆（P6） |
+| 建立活動 | 會多建立一筆，不影響正確性 |
 
 ### 活動的 version
 
@@ -164,7 +165,7 @@
 
 | 方法與路徑 | 用途 | Admin | User | Viewer | 未登入 | 成功 | 主要錯誤 | 規格 |
 |---|---|---|---|---|---|---|---|---|
-| `POST /events/{event_id}/exports` | 建立匯出 job | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 202 | | P1、P4、P5 |
+| `POST /events/{event_id}/exports` | 建立匯出 job | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 202 新 job；200 既有 job | | P1、P4～P6、P10 |
 | `GET /events/{event_id}/exports` | 自己建立的 job；Admin 可看到全部 | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}` | job 狀態與進度 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}/file` | 下載 Excel | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | `job_not_ready`、`export_expired` | P1、P5 |
@@ -418,6 +419,8 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 
 `timezone` 為 IANA 時區名稱，預設 `Asia/Taipei`（P4），無法辨識時回覆 `validation_failed`。
 
+自己對同一活動與時區已有未完成的 job 時，回覆 200 與該 job（P6）；新 job 為 202。兩者內容格式相同。
+
 ```json
 {
   "id": 55,
@@ -434,9 +437,23 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 }
 ```
 
-- `status` 與匯入 job 相同。`processed_rows` 為已寫入的訂單數，其他 worker 接手時從頭開始。
+- `status` 與匯入 job 相同。`total_rows` 在開始執行前為 `null`；`processed_rows` 為已寫入的訂單數，其他 worker 接手時從頭開始。
+- `processed_rows` 等於 `total_rows` 後，仍需數秒壓縮與保存檔案，`status` 為 `succeeded` 才可下載。
+- `failure_reason` 為 `internal_error`（系統錯誤，可重新匯出，P7），未失敗時為 `null`。
 - `expires_at` 為完成後 24 小時（P5），完成前為 `null`。過期後 job 仍可查詢，下載則回覆 `export_expired`。
 - 下載時的 `Content-Type` 為 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`，並以 `Content-Disposition` 提供檔名。
+
+報表的三個工作表：
+
+| 工作表 | 內容 |
+|---|---|
+| 摘要 | 活動編號、標題、場地、時區、售票起訖、讀取訂單的期間；已付款訂單的張數、票價小計、服務費與總額；每種狀態的訂單數、張數與總額 |
+| 區域彙總 | 區域、票價、座位數、已售張數、票價小計。只計算已付款的訂單，沒有銷售的區域也列出（P3、P11） |
+| 訂單明細 | 訂單編號、買家編號、買家 Email、訂單狀態、張數、座位、票價小計、服務費、總額、建立時間、最近一次付款。每筆訂單一列，依訂單編號排列（P2、P3） |
+
+- 金額為數值。時間為指定時區，並於標題註明，例如「建立時間（Asia/Taipei）」。
+- 已過期限但尚未處理的訂單顯示為「已逾時」（B25）。
+- 三個工作表的數字互相吻合，但不代表單一時間點（P8）。
 
 ## 四、WebSocket 與金流回呼
 
@@ -541,5 +558,6 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 重送成功的訂單 | `server_time` 使用目前時間，並加上 `Idempotency-Replayed` | 保存的時間會讓倒數錯誤 |
 | WebSocket 找不到活動 | 先接受再以 `4404` 關閉 | 瀏覽器讀不到握手失敗的原因 |
 | 匯出 job 的存取 | job 建立者與 Admin，並重新檢查報表權限 | 角色可能在匯出後改變 |
+| 重複建立匯出 | 沿用未完成的 job 時為 200，新 job 為 202 | 與匯入一致 |
 | `seat_number` | 正整數；`row_label` 與 `zone_code` 為文字 | 題目未規定型別；整數才能確定座位的順序，也避免 `1` 與 `01` 被視為不同座位 |
 | 檔案上限 | 20MB 以 20 × 1024 × 1024 bytes 計算 | 題目未規定；採較寬的解讀 |

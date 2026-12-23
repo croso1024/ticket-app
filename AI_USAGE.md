@@ -4,7 +4,7 @@
 
 | 工具 | 用途 |
 |---|---|
-| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～6 項的程式碼、測試與壓測腳本，以及前端的操作介面與測試 |
+| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～6 項與第 10 項的程式碼、測試與壓測腳本，以及前端的操作介面與測試 |
 | Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼；逐一拿掉訂票核心的保護並檢查測試是否失敗；撰寫 `kill -9` 與經由 Gateway 的測試。以瀏覽器操作前端，並獨立審查前端的程式碼與測試。結果由主要的 agent 讀過並重跑後才採用 |
 
 ## AI 產生的程式碼錯誤
@@ -54,3 +54,6 @@
 | 39 | `backend/app/modules/seat_import/uploads.py` | 只控制了單一上傳的記憶體，沒有限制同時上傳的數量。同時上傳 300 個檔案時，API 被 OOM 終止；150 個時，其他請求最慢要 3.3 秒 | 獨立 review 的 sub-agent 以 512MB 上限的容器重現 | 每個程序同時最多處理 8 個，超過時立即拒絕（I21） | 首次提交於 `e4cc08c`，於 `321a1b1` 修正 |
 | 40 | `backend/tests/concurrency/test_imports.py` | 兩個測試在保護消失時會一直等待，而不是失敗。進度的測試只檢查第一批寫入前的 0，之後永遠停在 0 也會通過，但題目要求可即時看到進度 | 前者為逐一拿掉保護後重跑；後者由獨立 review 的 sub-agent 以相同方式發現 | 加上時間上限，並檢查每次更新後由外界讀到的進度。再次拿掉後都會失敗 | 首次提交於 `e4cc08c`，於 `45e23fa`、`b91c9e6` 修正 |
 | 41 | `backend/app/modules/seat_import/uploads.py` 的檔名檢查 | 以 `isprintable()` 檢查控制字元，但它也拒絕全形空白，中文檔名因此可能無法上傳，且錯誤訊息不正確 | 獨立 review 的 sub-agent 以不同的檔名測試 | 只拒絕控制字元與無法保存的字元 | 首次提交於 `e4cc08c`，於 `321a1b1` 修正 |
+| 42 | `backend/app/modules/reports/jobs.py` 的 `SELECT_ORDERS` | 直接 JOIN 訂單明細與座位。統計資料過舊時，PostgreSQL 會為每筆訂單讀過整張 `seats`，50 萬筆訂單將無法在合理的時間內完成。功能測試只有少量座位，全部通過 | 加入查詢計畫的測試，在統計資料過舊的情況下檢查實際的讀取量，100 筆訂單讀取了 5,504 個 block | 每張票固定以主鍵尋找座位，降為 1,107 個 | 提交前修正 |
+| 43 | `backend/tests/concurrency/test_exports.py` 的 event loop 測試 | 以停頓時間的第 95 百分位數判斷產生 Excel 時 event loop 是否停住。改為直接在 event loop 內產生後，測試仍然通過 | 逐一改壞 15 項保護後重跑測試，只有這一項沒有失敗 | 不再依賴時間：讓產生檔案的步驟停住，直到匯入完成才放行。改壞後會失敗 | 提交前修正 |
+| 44 | `backend/app/modules/reports/jobs.py` 的 `_work_directory` | 暫存目錄只以 job 編號命名。兩個 worker 共用 `/tmp` 時，失去鎖的 worker 結束時會刪除接手者正在使用的檔案，兩者都失敗。目前每個容器只有一個 batch worker，因此不會發生 | 獨立 review 的 sub-agent 以同一個容器內的兩個 worker 重現 | 每次執行使用不同的目錄，並新增固定順序的測試 | 首次提交於 `e3c4bc8`，於 `09a25a2` 修正 |

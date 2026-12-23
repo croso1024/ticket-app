@@ -25,6 +25,7 @@ from app.modules.events.models import (
 )
 
 router = create_router(prefix="/events", tags=["活動"])
+admin_router = create_router(prefix="/admin/events", tags=["活動"])
 
 TitleKeyword = Annotated[Line, Field(min_length=1, max_length=200)]
 
@@ -122,4 +123,21 @@ async def publish_event(
     event, newly_published = await service.publish_event(runtime.db, user, event_id, body.version)
     if newly_published:
         runtime.logs.info("event_published", event_id=event.id, version=event.version)
+    return event
+
+
+@admin_router.post(
+    "/{event_id}/end-sale",
+    summary="提前結束售票",
+    responses=documented_errors(ErrorCode.NOT_FOUND, ErrorCode.SALE_NOT_OPEN),
+)
+@requires(Role.ADMIN)
+async def end_sale(event_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep) -> Event:
+    """將售票結束時間改為現在，不可復原。尚未開賣的活動也可使用。
+
+    已結束時回覆 200，不改變時間。草稿回覆 `sale_not_open`。
+    """
+    event, newly_ended = await service.end_sale(runtime.db, user, event_id)
+    if newly_ended:
+        runtime.logs.info("event_sale_ended", event_id=event.id, version=event.version)
     return event

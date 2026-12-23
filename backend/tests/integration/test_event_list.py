@@ -272,6 +272,17 @@ async def test_page_continues_after_its_last_event_is_deleted(sql, owner):
     assert await listed_ids(owner, limit=3, cursor=first["next_cursor"]) == ids[3:]
 
 
+async def test_ending_a_sale_between_pages_changes_nothing(api, sql, owner):
+    admin = await sign_in(api, Role.ADMIN)
+    ids = await add_events(sql, owner, 6)
+    first = await get_page(owner, sort="sale_starts_at", limit=3)
+    for event_id in (ids[0], ids[5]):
+        response = await admin.client.post(f"/admin/events/{event_id}/end-sale")
+        assert response.status_code == 200
+    second = await listed_ids(owner, sort="sale_starts_at", limit=3, cursor=first["next_cursor"])
+    assert second == ids[3:]
+
+
 @pytest.mark.parametrize(
     "changes",
     [

@@ -1,14 +1,18 @@
-"""活動的修改（E1、E14～E16、I2）。"""
+"""活動的修改與提前結束售票（E1、E3、E9、E14～E16、I2）。"""
 
-from datetime import datetime, timedelta
+import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
+import time_machine
 
 from app.modules.auth.roles import Role
 from tests.support.accounts import Account, sign_in
 from tests.support.api import error_code
 from tests.support.events import create_draft, create_published
 from tests.support.imports import create_import, csv_file
+from tests.support.orders import cancel_order, outcome, place_order, request_order
+from tests.support.payments import FakePaymentGateway, pay, request_payment, use_gateway
 from tests.support.worker import run_task, running_worker
 
 DAY = timedelta(days=1)
@@ -36,6 +40,10 @@ async def patch(account: Account, event, **changes):
     return await account.client.patch(f"/events/{event['id']}", json=body)
 
 
+async def end_sale(account: Account, event):
+    return await account.client.post(f"/admin/events/{event['id']}/end-sale")
+
+
 async def current(account: Account, event):
     response = await account.client.get(f"/events/{event['id']}")
     assert response.status_code == 200, response.text
@@ -56,6 +64,14 @@ def fields(response) -> list[str]:
 def rejection(response) -> tuple[str, dict]:
     assert response.status_code == 409, response.text
     return error_code(response), response.json()["error"]["details"]
+
+
+async def logged(api, sql, name: str) -> list[dict]:
+    await api.runtime.logs.flush()
+    rows = await sql.fetch(
+        "SELECT payload FROM service_logs WHERE event = $1 ORDER BY logged_at", name
+    )
+    return [json.loads(row["payload"]) for row in rows]
 
 
 # 修改
@@ -178,6 +194,14 @@ async def test_price_and_time_are_fixed_after_publishing(api, owner, field):
     assert await current(owner, event) == without_clock(event)
 
 
+async def test_event_ended_before_the_sale_started_can_still_be_edited(api, owner, admin):
+    """此時結束早於開始（E3），不可因此拒絕修改標題。"""
+    starts_at = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    event = await create_published(api, owner, sale_starts_at=starts_at)
+    ended = (await end_sale(admin, event)).json()
+    assert (await patch(owner, ended, title="已取消")).status_code == 200
+
+
 # 修改區域
 
 
@@ -248,3 +272,89 @@ async def test_update_conditions_are_checked_in_the_documented_order(api, sql, o
     assert rejection(await patch(owner, draft, version=5, **wrong))[0] == "import_in_progress"
     await sql.execute("DELETE FROM import_jobs")
     assert rejection(await patch(owner, draft, version=5, **wrong))[0] == "zone_has_seats"
+
+
+# 提前結束售票
+
+
+async def test_ending_the_sale_stops_new_orders(api, owner, admin):
+    event = await create_published(api, owner)
+    response = await end_sale(admin, event)
+    assert response.status_code == 200
+    ended = response.json()
+    assert (ended["sale_status"], ended["version"]) == ("ended", event["version"] + 1)
+    assert event["server_time"] < ended["sale_ends_at"] <= ended["server_time"]
+    unchanged = {"sale_status", "sale_ends_at", "version", "server_time"}
+    assert {k: v for k, v in ended.items() if k not in unchanged} == {
+        k: v for k, v in event.items() if k not in unchanged
+    }
+    response = await request_order(await sign_in(api), event)
+    assert rejection(response) == ("sale_not_open", {"reason": "ended"})
+
+
+async def test_sale_can_end_before_it_starts(api, owner, admin):
+    starts_at = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    event = await create_published(api, owner, sale_starts_at=starts_at)
+    ended = (await end_sale(admin, event)).json()
+    assert ended["sale_status"] == "ended"
+    assert ended["sale_ends_at"] < ended["sale_starts_at"]
+
+
+async def test_ending_again_changes_nothing(api, sql, owner, admin):
+    event = await create_published(api, owner)
+    first = (await end_sale(admin, event)).json()
+    for _ in range(2):
+        response = await end_sale(admin, event)
+        assert response.status_code == 200
+        assert without_clock(response.json()) == without_clock(first)
+    # 重送時沒有改變任何內容，因此只記錄一次
+    assert await logged(api, sql, "event_sale_ended") == [{"event_id": event["id"], "version": 3}]
+
+
+async def test_sale_that_ended_by_itself_keeps_its_time(api, sql, owner, admin):
+    event = await create_published(api, owner)
+    await sql.execute("UPDATE events SET sale_ends_at = now() - interval '1 hour'")
+    before = await current(owner, event)
+    assert without_clock((await end_sale(admin, event)).json()) == before
+
+
+async def test_draft_has_no_sale_to_end(api, owner, admin):
+    draft = await create_draft(api, owner)
+    assert rejection(await end_sale(admin, draft)) == (
+        "sale_not_open",
+        {"reason": "not_published"},
+    )
+    assert await current(owner, draft) == without_clock(draft)
+
+
+async def test_creator_cannot_end_the_sale(api, owner, admin):
+    """E3 只限 Admin，即使是自己建立的活動。"""
+    event = await create_published(api, owner)
+    response = await end_sale(owner, event)
+    assert (response.status_code, error_code(response)) == (403, "forbidden")
+    response = await end_sale(admin, event | {"id": 999_999_999})
+    assert (response.status_code, error_code(response)) == (404, "not_found")
+
+
+@pytest.mark.parametrize("hours", [-1, 1])
+async def test_sale_ends_at_the_database_time(api, sql, owner, admin, hours):
+    """應用程式的時鐘偏移一小時，結束時間仍為資料庫的現在。"""
+    event = await create_published(api, owner)
+    now = await sql.fetchval("SELECT now()")
+    with time_machine.travel(now + timedelta(hours=hours), tick=True):
+        ended = (await end_sale(admin, event)).json()
+    assert ended["sale_status"] == "ended"
+    assert abs(datetime.fromisoformat(ended["sale_ends_at"]) - now) < timedelta(minutes=1)
+
+
+async def test_existing_orders_after_the_sale_is_ended(api, owner, admin):
+    """E9：未付款的仍可付款或取消；已付款的只能由 Admin 取消。"""
+    use_gateway(api, FakePaymentGateway())
+    event = await create_published(api, owner)
+    paid, unpaid, unwanted = [await place_order(owner, event) for _ in range(3)]
+    await pay(owner, paid)
+    await end_sale(admin, event)
+    assert outcome(await request_payment(owner, unpaid)) == "202"
+    assert outcome(await cancel_order(owner, unwanted)) == "200"
+    assert outcome(await cancel_order(owner, paid)) == "cancellation_not_allowed"
+    assert outcome(await cancel_order(admin, paid)) == "200"

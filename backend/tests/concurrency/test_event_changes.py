@@ -1,4 +1,4 @@
-"""修改與其他操作同時發生，以及持續寫入時翻頁。"""
+"""修改、停售與其他操作同時發生，以及持續寫入時翻頁。"""
 
 import asyncio
 import itertools
@@ -17,7 +17,7 @@ from tests.support.api import make_settings, running_api, warm_up
 from tests.support.database import wait_until_blocked
 from tests.support.events import create_draft, create_published
 from tests.support.imports import csv_file, request_import
-from tests.support.orders import outcome, place_order
+from tests.support.orders import outcome, place_order, request_order, sign_in_many
 
 pytestmark = pytest.mark.usefixtures("consistent_data")
 
@@ -38,6 +38,11 @@ async def owner(api):
     return await sign_in(api)
 
 
+@pytest.fixture
+async def admin(api):
+    return await sign_in(api, Role.ADMIN)
+
+
 async def patch(account, event, **changes):
     body = {"version": event["version"]} | changes
     return await account.client.patch(f"/events/{event['id']}", json=body)
@@ -47,6 +52,10 @@ async def publish(account, event):
     return await account.client.post(
         f"/events/{event['id']}/publish", json={"version": event["version"]}
     )
+
+
+async def end_sale(account, event):
+    return await account.client.post(f"/admin/events/{event['id']}/end-sale")
 
 
 # 修改
@@ -162,6 +171,68 @@ async def test_editing_does_not_block_orders(api, owner):
             await place_order(buyer, event)
         gate.release()
         assert outcome(await editing) == "200"
+
+
+# 提前結束售票
+
+
+async def test_simultaneous_requests_end_the_sale_once(api, sql, owner, admin):
+    event = await create_published(api, owner)
+    await warm_up(api)
+    responses = await asyncio.gather(*(end_sale(admin, event) for _ in range(10)))
+    assert Counter(map(outcome, responses)) == {"200": 10}
+    results = {(r.json()["version"], r.json()["sale_ends_at"]) for r in responses}
+    assert len(results) == 1
+    assert await sql.fetchval("SELECT version FROM events") == event["version"] + 1
+
+
+async def test_ending_the_sale_does_not_wait_for_orders(api, owner, admin):
+    """B30：下單已通過檢查時照常完成，停售不需等待；之後的下單一律拒絕。
+
+    熱賣時隨時都有進行中的下單，停售若必須等待就可能一直無法生效。
+    """
+    event = await create_published(api, owner)
+    buyer = await sign_in(api)
+    with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
+        ordering = asyncio.create_task(request_order(buyer, event))
+        await gate.reached()
+        async with asyncio.timeout(NOT_BLOCKED_SECONDS):
+            assert outcome(await end_sale(admin, event)) == "200"
+        late = await request_order(owner, event)
+        gate.release()
+        assert outcome(await ordering) == "201"
+    assert outcome(late) == "sale_not_open"
+    assert late.json()["error"]["details"] == {"reason": "ended"}
+
+
+async def test_no_order_is_accepted_after_the_sale_ended(replicas, sql):
+    """兩個副本持續下單的途中停售：回應之後才送出的下單全部被拒絕，也沒有系統錯誤。"""
+    first, _ = replicas
+    admin = await sign_in(first, Role.ADMIN)
+    event = await create_published(first, admin, seats=200)
+    buyers = await sign_in_many(20, *replicas)
+    await warm_up(*replicas)
+    ended = asyncio.Event()
+    before, after = Counter(), Counter()
+
+    async def keep_ordering(buyer):
+        rejected = 0
+        while rejected < 3:
+            results = after if ended.is_set() else before
+            result = outcome(await request_order(buyer, event))
+            results[result] += 1
+            rejected += result == "sale_not_open"
+
+    ordering = [asyncio.create_task(keep_ordering(buyer)) for buyer in buyers]
+    async with asyncio.timeout(30):
+        while before["201"] < 10:  # noqa: ASYNC110 - 等到確實有人買到票
+            await asyncio.sleep(0.001)
+        assert outcome(await end_sale(admin, event)) == "200"
+        ended.set()
+        await asyncio.gather(*ordering)
+    assert before.keys() <= {"201", "purchase_limit_exceeded", "sale_not_open"}
+    assert after.keys() == {"sale_not_open"}
+    assert await sql.fetchval("SELECT count(*) FROM orders") == before["201"]
 
 
 # 分頁

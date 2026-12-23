@@ -12,6 +12,7 @@ from app.api.origin import OriginMiddleware
 from app.api.responses import install_error_handlers
 from app.core.config import ApiSettings
 from app.modules.auth.router import router as auth_router
+from app.modules.events.router import admin_router as admin_events_router
 from app.modules.events.router import router as events_router
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
@@ -50,6 +51,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
     for router in (
         auth_router,
         events_router,
+        admin_events_router,
         imports_router,
         orders_router,
         admin_orders_router,

@@ -1,4 +1,4 @@
-"""活動的建立、修改與發布，以及其他模組共用的可見性與權限規則。"""
+"""活動的建立、修改、發布與停售，以及其他模組共用的可見性與權限規則。"""
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -125,6 +125,28 @@ async def publish_event(
             raise AppError(ErrorCode.EVENT_HAS_NO_SEATS)
         await connection.execute(
             text("UPDATE events SET status = 'published', version = version + 1 WHERE id = :id"),
+            {"id": event_id},
+        )
+        return await load_visible_event(connection, user, event_id), True
+
+
+async def end_sale(db: Database, user: User, event_id: int) -> tuple[Event, bool]:
+    """將售票結束時間改為現在（E3），回傳活動與這次是否真的結束。已結束時不做任何事。
+
+    只供 Admin 使用，由端點的授權宣告檢查。使用 `lock_event`，因此不需等待進行中的下單（B30）。
+    """
+    async with db.transaction() as connection:
+        await lock_event(connection, event_id)
+        event = await load_visible_event(connection, user, event_id)
+        if event.sale_status == "not_published":
+            raise AppError(ErrorCode.SALE_NOT_OPEN, details={"reason": event.sale_status})
+        if event.sale_status == "ended":
+            return event, False
+        await connection.execute(
+            text("""
+                UPDATE events SET sale_ends_at = clock_timestamp(), version = version + 1
+                WHERE id = :id
+            """),
             {"id": event_id},
         )
         return await load_visible_event(connection, user, event_id), True

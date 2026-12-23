@@ -18,7 +18,7 @@
 
 ## 執行
 
-`PAYMENT_CALLBACK_URL` 與 `PAYMENT_CALLBACK_SECRET` 為必填，其餘見根目錄的 `.env.example`。
+一般隨整組服務啟動，見根目錄的 [README.md](../README.md)。單獨執行時，以下的指令都在 `payment-service` 資料夾執行。`PAYMENT_CALLBACK_URL` 與 `PAYMENT_CALLBACK_SECRET` 為必填，其餘見根目錄的 `.env.example`。
 
 ```bash
 docker build -t ticket-payment-service .

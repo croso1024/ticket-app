@@ -23,6 +23,7 @@ from app.modules.payments.router import router as payments_router
 from app.modules.realtime.hub import SeatEventHub
 from app.modules.realtime.router import router as seats_router
 from app.modules.realtime.seat_maps import SeatMaps
+from app.modules.reports.router import router as exports_router
 from app.modules.seat_import.router import router as imports_router
 from app.runtime import Runtime, capture_library_logs, create_runtime
 from app.worker.runner import WorkerTask, run_tasks
@@ -76,6 +77,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
         orders_router,
         admin_orders_router,
         payments_router,
+        exports_router,
         health.router,
         docs.router,
     ):

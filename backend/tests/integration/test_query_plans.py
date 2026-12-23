@@ -17,6 +17,8 @@ from app.modules.events.queries import EventFilters
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
 from app.modules.realtime import numbering, seat_maps
+from app.modules.reports import jobs as export_jobs
+from app.modules.reports import service as export_service
 from app.modules.seat_import import active
 from app.modules.seat_import import jobs as import_jobs
 from tests.support.accounts import sign_in
@@ -172,6 +174,69 @@ async def test_polling_for_unfinished_imports(api, import_history):
 async def test_active_import_of_the_event(api, import_history):
     parameters = {"event_id": import_history["id"]}
     assert await blocks_read(api, active.SELECT_ACTIVE, parameters) <= MAX_BLOCKS
+
+
+@pytest.fixture
+async def export_history(sql, owner, api) -> None:
+    """統計更新後才累積大量已完成的匯出：只有一個尚未執行，且只有一個過期的檔案還沒清除。"""
+    event = await create_draft(api, owner)
+    await sql.execute("VACUUM ANALYZE export_jobs")
+    await sql.execute(
+        """
+        INSERT INTO export_jobs (event_id, created_by, timezone, status, request_id, finished_at,
+                                 expires_at, file_size)
+        SELECT $1, $2, 'UTC', 'succeeded', 'req', now(), now() - interval '2 hours',
+               CASE WHEN number = 1 THEN 1 END
+        FROM generate_series(1, $3::int) AS number
+        """,
+        event["id"],
+        owner.user.id,
+        ROWS,
+    )
+    await sql.execute(
+        """
+        INSERT INTO export_jobs (event_id, created_by, timezone, request_id)
+        VALUES ($1, $2, 'UTC', 'req')
+        """,
+        event["id"],
+        owner.user.id,
+    )
+
+
+@pytest.mark.parametrize("query", [export_jobs.SELECT_UNFINISHED, export_jobs.SELECT_EXPIRED])
+async def test_polling_for_exports(api, export_history, query):
+    assert await blocks_read(api, query, {}) <= MAX_BLOCKS
+
+
+async def test_unfinished_exports_of_the_user(api, owner, export_history):
+    """每次建立匯出都會執行，且持有該使用者的鎖。"""
+    query = export_service.SELECT_UNFINISHED_OF_USER
+    assert await blocks_read(api, query, {"user_id": owner.user.id}) <= MAX_BLOCKS
+
+
+async def test_reading_one_batch_of_orders(api, sql, rush):
+    """每批的成本只與該批的筆數有關，否則匯出的時間會隨訂單數的平方增加。"""
+    await add_seats(sql, {"id": rush["event_id"]}, ROWS)
+    await sql.execute(
+        """
+        INSERT INTO order_items (order_id, seat_id, price)
+        SELECT numbered.id, seats.id, 0
+        FROM (
+            SELECT id, row_number() OVER (ORDER BY id) AS number FROM orders WHERE event_id = $1
+        ) AS numbered
+        JOIN seats ON seats.event_id = $1 AND seats.seat_number = numbered.number
+        """,
+        rush["event_id"],
+    )
+    after_id = await sql.fetchval("SELECT max(id) - 1000 FROM orders")
+    parameters = {"event_id": rush["event_id"], "after_id": after_id, "last_id": 2**62}
+    small, large = [
+        await blocks_read(api, export_jobs.SELECT_ORDERS, {**parameters, "limit": limit})
+        for limit in (100, 1000)
+    ]
+    # 每筆約需 10 個 block：買家、明細、座位與付款的索引及資料
+    assert small <= 100 * 20
+    assert large <= 1000 * 20
 
 
 async def add_seat_events(sql, event_id: int, count: int, *, numbered: bool) -> None:

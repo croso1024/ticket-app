@@ -37,7 +37,9 @@
 | 修改活動 | 已完成時回覆 `version_conflict`，重新取得活動即可確認 |
 | 刪除活動 | 已完成時回覆 `not_found`，視為已刪除（E17） |
 | 匯入 | 以檔案內容判斷，回傳既有的 job |
-| 建立活動、匯出 | 會多建立一筆，不影響正確性 |
+| 匯出 | 尚未完成時回傳既有的 job，即使已達數量上限；已完成時另外建立一筆（P6、P13） |
+| 刪除匯出 | 回覆 `not_found`，前端視為已刪除（P14）。連線中斷時 Nginx 可能重送 `DELETE`，因此第一次操作也可能得到此結果 |
+| 建立活動 | 會多建立一筆，不影響正確性 |
 
 ### 活動的 version
 
@@ -116,7 +118,7 @@
   - 除了 `version`，至少需要提供一個欄位（E16）。只提供其中一個售票時間時，與既有的另一個時間比較。
   - 匯入執行中只拒絕修改 `zones`，其餘欄位可照常修改。
   - 同時不符合多項時，依序為 `event_already_published`、`version_conflict`、`validation_failed`（售票時間）、`import_in_progress`、`zone_has_seats`（E15）。
-- **刪除**：只要有過訂單，即使已取消或逾時，仍回覆 `event_has_orders`。匯入正在寫入座位時會等待寫入完成，再一併刪除。
+- **刪除**：只要有過訂單，即使已取消或逾時，仍回覆 `event_has_orders`。匯入正在寫入座位時會等待寫入完成，再一併刪除。匯出的 job 與檔案也一併刪除，執行中也不需等待。
 - **發布**：先檢查資源與權限，再依序判斷下列條件，遇到第一個符合的即回覆：
   1. 已發布：200 與目前的內容，不比對 `version`。發布成功但回應遺失時，重送使用的仍是舊的 `version`。
   2. `version_conflict`
@@ -171,12 +173,13 @@
 
 | 方法與路徑 | 用途 | Admin | User | Viewer | 未登入 | 成功 | 主要錯誤 | 規格 |
 |---|---|---|---|---|---|---|---|---|
-| `POST /events/{event_id}/exports` | 建立匯出 job | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 202 | | P1、P4、P5 |
+| `POST /events/{event_id}/exports` | 建立匯出 job | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 202 新 job；200 既有 job | `too_many_exports` | P1、P4～P6、P10、P13 |
 | `GET /events/{event_id}/exports` | 自己建立的 job；Admin 可看到全部 | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}` | job 狀態與進度 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}/file` | 下載 Excel | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | `job_not_ready`、`export_expired` | P1、P5 |
+| `DELETE /events/{event_id}/exports/{export_id}` | 刪除匯出，包含執行中的 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 204 | | P14 |
 
-- 查詢與下載時重新檢查報表權限，不只比對 job 建立者。例如 Viewer 匯出後被改為 User，就不能再下載他人活動的報表。
+- 查詢、下載與刪除時重新檢查報表權限，不只比對 job 建立者。例如 Viewer 匯出後被改為 User，就不能再下載或刪除他人活動的報表。
 - 不是自己建立的 job 回覆 `not_found`。`export_id` 同樣必須屬於路徑中的活動。
 
 ### 監控
@@ -425,6 +428,12 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 
 `timezone` 為 IANA 時區名稱，預設 `Asia/Taipei`（P4），無法辨識時回覆 `validation_failed`。
 
+依序判斷（P6、P13）：
+
+1. 自己對同一活動與時區已有未完成的 job：回覆 200 與該 job，即使已達上限。
+2. 自己未完成的 job 已有 3 個，所有活動合計：`too_many_exports`。
+3. 其他情況：建立新 job，狀態碼 202。內容格式與 200 相同。
+
 ```json
 {
   "id": 55,
@@ -441,9 +450,25 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 }
 ```
 
-- `status` 與匯入 job 相同。`processed_rows` 為已寫入的訂單數，其他 worker 接手時從頭開始。
+- `status` 與匯入 job 相同。`total_rows` 在開始執行前為 `null`；`processed_rows` 為已寫入的訂單數，其他 worker 接手時從頭開始。
+- `processed_rows` 等於 `total_rows` 後，仍需數秒壓縮與保存檔案，`status` 為 `succeeded` 才可下載。
+- `failure_reason` 為 `internal_error`（系統錯誤，可重新匯出，P7），未失敗時為 `null`。
 - `expires_at` 為完成後 24 小時（P5），完成前為 `null`。過期後 job 仍可查詢，下載則回覆 `export_expired`。
+- 刪除成功為 204，沒有內容。任何狀態都可刪除，之後無法再查詢與下載，並立即釋出名額（P14）。
+- 下載途中 job 被刪除時，連線會中斷，收到的內容少於 `Content-Length`。
 - 下載時的 `Content-Type` 為 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`，並以 `Content-Disposition` 提供檔名。
+
+報表的三個工作表：
+
+| 工作表 | 內容 |
+|---|---|
+| 摘要 | 活動編號、標題、場地、時區、售票起訖、讀取訂單的期間；已付款訂單的張數、票價小計、服務費與總額；每種狀態的訂單數、張數與總額 |
+| 區域彙總 | 區域、票價、座位數、已售張數、票價小計。只計算已付款的訂單，沒有銷售的區域也列出（P3、P11） |
+| 訂單明細 | 訂單編號、買家編號、買家 Email、訂單狀態、張數、座位、票價小計、服務費、總額、建立時間、最近一次付款。每筆訂單一列，依訂單編號排列（P2、P3） |
+
+- 金額為數值。時間為指定時區，並於標題註明，例如「建立時間（Asia/Taipei）」。
+- 已過期限但尚未處理的訂單顯示為「已逾時」（B25）。
+- 三個工作表的數字互相吻合，但不代表單一時間點（P8）。
 
 ## 四、WebSocket 與金流回呼
 
@@ -523,8 +548,9 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 410 | `export_expired` | 報表已超過保留時間（P5） |
 | 422 | `payment_amount_mismatch` | 金流回呼的金額與付款紀錄不同 |
 | 429 | `too_many_uploads` | 同時上傳的檔案過多，稍後以相同的檔案重試即可（I21） |
+| 429 | `too_many_exports` | 自己未完成的匯出已達上限，須等待完成或刪除其中一個（P13） |
 
-設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`，實作前端時沿用相同樣式。
+設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`、`too_many_exports`，實作前端時沿用相同樣式。
 
 ### 補充的 details
 
@@ -535,6 +561,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | `import_in_progress` | `{ "import_id": 88 }`，供前端連結到進度 |
 | `file_too_large` | `{ "max_bytes": 20971520 }`；由 Nginx 產生時不提供 |
 | `job_not_ready` | `{ "status": "running" }` |
+| `too_many_exports` | `{ "limit": 3 }` |
 | `seats_unavailable` | `{ "seat_ids": [502] }`；系統配位時不提供 |
 | `sale_not_open` | `{ "reason": "ended" }` |
 | `purchase_limit_exceeded` | `{ "limit": 4, "remaining": 1 }` |
@@ -556,6 +583,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 重送成功的訂單 | `server_time` 使用目前時間，並加上 `Idempotency-Replayed` | 保存的時間會讓倒數錯誤 |
 | WebSocket 找不到活動 | 先接受再以 `4404` 關閉 | 瀏覽器讀不到握手失敗的原因 |
 | 匯出 job 的存取 | job 建立者與 Admin，並重新檢查報表權限 | 角色可能在匯出後改變 |
+| 重複建立匯出 | 沿用未完成的 job 時為 200，新 job 為 202 | 與匯入一致 |
 | 座位配置的快取 | 以 `ETag` 確認，不設定期限 | 重新建立資料庫後活動編號會由 1 重新開始，設定期限時，瀏覽器會將先前的座位圖用於另一場活動 |
 | `seat_number` | 正整數；`row_label` 與 `zone_code` 為文字 | 題目未規定型別；整數才能確定座位的順序，也避免 `1` 與 `01` 被視為不同座位 |
 | 檔案上限 | 20MB 以 20 × 1024 × 1024 bytes 計算 | 題目未規定；採較寬的解讀 |

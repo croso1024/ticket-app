@@ -58,6 +58,14 @@ class Checkpoint(StrEnum):
     IMPORT_BATCH_WRITTEN = "imports.run.batch_written"
     # 座位與 job 的結果已提交，尚未放開 job 的鎖
     IMPORT_COMMITTED = "imports.run.committed"
+    # worker 已取得匯出 job 的鎖，尚未確認 job 仍未完成
+    EXPORT_RUN_LOCKED = "exports.run.locked"
+    # worker 已讀取一批訂單並寫入暫存檔，尚未讀取下一批
+    EXPORT_BATCH_WRITTEN = "exports.run.batch_written"
+    # worker 已提交檔案的一段，尚未提交下一段或 job 的結果
+    EXPORT_CHUNK_COMMITTED = "exports.run.chunk_committed"
+    # job 的結果已提交，尚未放開 job 的鎖
+    EXPORT_COMMITTED = "exports.run.committed"
     # worker 已替一批座位事件編號，尚未提交
     SEAT_EVENTS_NUMBERED = "realtime.numbering.numbered"
 

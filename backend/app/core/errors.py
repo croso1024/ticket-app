@@ -47,10 +47,16 @@ class ErrorCode(Enum):
         "此 Idempotency-Key 已用於內容不同的請求",
     )
     JOB_NOT_READY = ("job_not_ready", 409, "工作尚未完成，請稍後再試")
+    EXPORT_EXPIRED = ("export_expired", 410, "報表已超過保留時間，請重新匯出")
     FILE_TOO_LARGE = ("file_too_large", 413, "檔案過大")
     PAYMENT_AMOUNT_MISMATCH = ("payment_amount_mismatch", 422, "金額與付款紀錄不同")
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")
     TOO_MANY_UPLOADS = ("too_many_uploads", 429, "目前上傳的檔案較多，請稍後再試")
+    TOO_MANY_EXPORTS = (
+        "too_many_exports",
+        429,
+        "未完成的匯出已達 3 個，請等待完成或刪除後再試",
+    )
     INTERNAL_ERROR = ("internal_error", 500, "系統發生錯誤，請稍後再試")
     SERVICE_UNAVAILABLE = ("service_unavailable", 503, "服務暫時無法使用，請稍後再試")
 

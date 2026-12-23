@@ -4,7 +4,7 @@
 
 | 工具 | 用途 |
 |---|---|
-| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～8 項的程式碼、測試與壓測腳本，以及前端的操作介面與測試 |
+| Claude Code | 需求整理、架構討論、文件、模擬金流服務，以及 `docs/PLAN.md` 第 1～8 項與第 10 項的程式碼、測試與壓測腳本，以及前端的操作介面與測試 |
 | Claude Code 的 sub-agent | 由未參與撰寫的 agent 獨立檢查授權規則、對照規格與 review 程式碼；逐一拿掉訂票核心的保護並檢查測試是否失敗；撰寫 `kill -9` 與經由 Gateway 的測試。以瀏覽器操作前端，並獨立審查前端的程式碼與測試；獨立審查即時推送；在獨立的 worktree 實作第 8 項的後端。結果由主要的 agent 讀過並重跑後才採用 |
 
 ## AI 產生的程式碼錯誤
@@ -59,3 +59,7 @@
 | 44 | `backend/app/api/middleware.py`、`backend/app/modules/realtime/router.py` | 沒有考慮客戶端在握手期間離開。開賣時使用者重新整理很常見，卻會留下含 traceback 的系統錯誤，並誤記為已接受的連線。HTTP 的同類情況先前已處理過 | 獨立 review 的 sub-agent 在授權查詢期間中斷連線 | 視為一般的離開，並在送出成功後才記為已接受 | 首次提交於 `a3ec289`，於 `c6c75c8` 修正 |
 | 45 | `backend/tests/integration/test_seat_stream.py` | 讀取期間所有人離開、又有人加入時，不可沿用先前讀到的事件。程式有此檢查，但拿掉後所有測試仍通過 | 逐一拿掉即時推送的 9 項保護並重跑測試，只有這一項沒有被發現 | 加入可控制先後順序的測試 | 提交前修正 |
 | 46 | `backend/tests/integration/test_event_list.py` 的 `every_page` | 讀到沒有下一頁才停止，沒有上限。cursor 的精度不足時會一直讀到相同的內容，測試永遠執行而不是失敗，與第 40 項同類 | 將 cursor 改為只到毫秒後重跑，400 秒後逾時 | 限制最多 50 頁。再次破壞後 3 秒內失敗 15 項 | 提交前修正 |
+| 47 | `backend/app/modules/reports/jobs.py` 的 `SELECT_ORDERS` | 直接 JOIN 訂單明細與座位。統計資料過舊時，PostgreSQL 會為每筆訂單讀過整張 `seats`，50 萬筆訂單將無法在合理的時間內完成。功能測試只有少量座位，全部通過 | 加入查詢計畫的測試，在統計資料過舊的情況下檢查實際的讀取量，100 筆訂單讀取了 5,504 個 block | 每張票固定以主鍵尋找座位，降為 1,107 個 | 提交前修正 |
+| 48 | `backend/tests/concurrency/test_exports.py` 的 event loop 測試 | 以停頓時間的第 95 百分位數判斷產生 Excel 時 event loop 是否停住。改為直接在 event loop 內產生後，測試仍然通過 | 逐一改壞 15 項保護後重跑測試，只有這一項沒有失敗 | 不再依賴時間：讓產生檔案的步驟停住，直到匯入完成才放行。改壞後會失敗 | 提交前修正 |
+| 49 | `backend/app/modules/reports/jobs.py` 的 `_work_directory` | 暫存目錄只以 job 編號命名。兩個 worker 共用 `/tmp` 時，失去鎖的 worker 結束時會刪除接手者正在使用的檔案，兩者都失敗。目前每個容器只有一個 batch worker，因此不會發生 | 獨立 review 的 sub-agent 以同一個容器內的兩個 worker 重現 | 每次執行使用不同的目錄，並新增固定順序的測試 | 首次提交於 `e3c4bc8`，於 `09a25a2` 修正 |
+| 50 | `backend/tests/concurrency/test_exports.py` 的刪除匯出測試 | 只檢查最後沒有殘留的分段與暫存檔。拿掉「更新進度時」或「寫入結果時」確認 job 仍存在的檢查後，測試仍然通過，但 worker 會讀完所有訂單才停止，或將已刪除的匯出記錄為完成 | 逐一改壞 15 項保護後重跑測試，只有這兩項沒有失敗 | 新增兩個測試，檢查刪除後讀取的批次數與日誌的事件。改壞後都會失敗 | 提交前修正 |

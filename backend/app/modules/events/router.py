@@ -114,7 +114,9 @@ async def update_event(
 )
 @requires(Role.ADMIN, Role.USER)
 async def delete_event(event_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep) -> Response:
-    """只限建立者與 Admin。座位與匯入紀錄會一起刪除；只要有過訂單就不可刪除。
+    """只限建立者與 Admin。只要有過訂單就不可刪除。
+
+    座位、匯入與匯出的紀錄會一起刪除，包含執行中的匯出。
 
     已刪除的活動再次刪除時回覆 `not_found`，因此重送時可視為已完成。
     """

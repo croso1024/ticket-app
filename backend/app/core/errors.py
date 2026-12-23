@@ -26,6 +26,7 @@ class ErrorCode(Enum):
     EVENT_ALREADY_PUBLISHED = ("event_already_published", 409, "活動已發布，無法執行此操作")
     IMPORT_IN_PROGRESS = ("import_in_progress", 409, "座位匯入進行中，請等待完成")
     EVENT_HAS_NO_SEATS = ("event_has_no_seats", 409, "活動還沒有座位，無法發布")
+    EVENT_HAS_ORDERS = ("event_has_orders", 409, "活動已有訂單，無法刪除")
     ZONE_HAS_SEATS = ("zone_has_seats", 409, "區域已有座位，無法移除")
     SALE_PERIOD_ENDED = ("sale_period_ended", 409, "售票結束時間已過，請先修改售票時間")
     SALE_NOT_OPEN = ("sale_not_open", 409, "目前不在售票期間")

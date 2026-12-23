@@ -1,4 +1,4 @@
-"""活動的修改與提前結束售票（E1、E3、E9、E14～E16、I2）。"""
+"""活動的修改、提前結束售票與刪除（E1、E3、E4、E9、E14～E17、I2）。"""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -10,8 +10,14 @@ from app.modules.auth.roles import Role
 from tests.support.accounts import Account, sign_in
 from tests.support.api import error_code
 from tests.support.events import create_draft, create_published
-from tests.support.imports import create_import, csv_file
-from tests.support.orders import cancel_order, outcome, place_order, request_order
+from tests.support.imports import create_import, csv_file, import_file
+from tests.support.orders import (
+    cancel_order,
+    let_hold_expire,
+    outcome,
+    place_order,
+    request_order,
+)
 from tests.support.payments import FakePaymentGateway, pay, request_payment, use_gateway
 from tests.support.worker import run_task, running_worker
 
@@ -42,6 +48,10 @@ async def patch(account: Account, event, **changes):
 
 async def end_sale(account: Account, event):
     return await account.client.post(f"/admin/events/{event['id']}/end-sale")
+
+
+async def delete(account: Account, event):
+    return await account.client.delete(f"/events/{event['id']}")
 
 
 async def current(account: Account, event):
@@ -113,14 +123,16 @@ async def test_creator_and_admin_can_update(api, owner, admin):
     assert (response.status_code, response.json()["created_by"]) == (200, owner.user.id)
 
 
-async def test_others_cannot_change_an_event(api, sql, owner):
+@pytest.mark.parametrize("operation", [patch, delete])
+async def test_others_cannot_change_an_event(api, sql, owner, operation):
     other = await sign_in(api)
     draft, published = await create_draft(api, owner), await create_published(api, owner)
-    response = await patch(other, published, title="其他人")
+    options = {"title": "其他人"} if operation is patch else {}
+    response = await operation(other, published, **options)
     assert (response.status_code, error_code(response)) == (403, "forbidden")
     # 他人的草稿與不存在的活動無法分辨
     for event in (draft, draft | {"id": 999_999_999}):
-        response = await patch(other, event, title="其他人")
+        response = await operation(other, event, **options)
         assert (response.status_code, error_code(response)) == (404, "not_found")
     assert await sql.fetchval("SELECT count(*) FROM events WHERE title <> '其他人'") == 2
 
@@ -358,3 +370,87 @@ async def test_existing_orders_after_the_sale_is_ended(api, owner, admin):
     assert outcome(await cancel_order(owner, unwanted)) == "200"
     assert outcome(await cancel_order(owner, paid)) == "cancellation_not_allowed"
     assert outcome(await cancel_order(admin, paid)) == "200"
+
+
+# 刪除
+
+
+async def test_draft_is_deleted_with_everything_in_it(api, sql, owner, worker):
+    kept = await create_draft(api, owner, seats=1)
+    draft = await create_draft(api, owner)
+    await import_file(
+        worker, owner, draft, csv_file("A,R1,1", "A,R1,2", "Z,R1,1"), mode="skip_invalid"
+    )
+    # 尚未清除的檔案內容也必須一起刪除
+    await sql.execute(
+        "INSERT INTO import_chunks (job_id, seq, data) SELECT id, 0, 'x' FROM import_jobs"
+    )
+    response = await delete(owner, draft)
+    assert (response.status_code, response.content) == (204, b"")
+    assert error_code(await owner.client.get(f"/events/{draft['id']}")) == "not_found"
+    counts = {
+        table: await sql.fetchval(f"SELECT count(*) FROM {table}")
+        for table in (
+            "events", "event_zones", "seats", "import_jobs", "import_chunks", "import_errors"
+        )
+    }  # fmt: skip
+    # 只留下另一個活動的內容
+    assert counts == {
+        "events": 1,
+        "event_zones": 2,
+        "seats": 1,
+        "import_jobs": 0,
+        "import_chunks": 0,
+        "import_errors": 0,
+    }
+    assert await current(owner, kept) == without_clock(kept)
+    assert await logged(api, sql, "event_deleted") == [{"event_id": draft["id"]}]
+
+
+async def test_published_event_without_orders_can_be_deleted(api, owner, admin):
+    """E4 只看是否有過訂單，與是否發布無關。"""
+    event = await create_published(api, owner)
+    assert (await delete(admin, event)).status_code == 204
+
+
+async def test_failed_purchase_does_not_prevent_deletion(api, owner):
+    """沒有建立訂單的失敗結果會保存（B17），但不屬於訂單。"""
+    event = await create_published(api, owner, seats=1)
+    assert outcome(await request_order(owner, event, quantity=2)) == "seats_unavailable"
+    assert (await delete(owner, event)).status_code == 204
+
+
+@pytest.mark.parametrize("status", ["pending_payment", "cancelled", "expired"])
+async def test_event_with_any_order_cannot_be_deleted(api, sql, owner, worker, status):
+    """E4：已取消與逾時的訂單也必須保留。"""
+    event = await create_published(api, owner)
+    order = await place_order(owner, event)
+    if status == "cancelled":
+        assert (await cancel_order(owner, order)).status_code == 200
+    elif status == "expired":
+        await let_hold_expire(sql, order)
+        await run_task(worker, "release_expired_orders")
+    assert await sql.fetchval("SELECT status FROM orders") == status
+    # 另一個沒有訂單的活動不受影響
+    empty = await create_published(api, owner)
+    assert rejection(await delete(owner, event)) == ("event_has_orders", {})
+    assert (await current(owner, event))["id"] == event["id"]
+    assert (await delete(owner, empty)).status_code == 204
+
+
+async def test_event_cannot_be_deleted_during_an_import(api, owner, worker):
+    draft = await create_draft(api, owner)
+    job = await create_import(owner, draft, csv_file("A,R1,1"))
+    assert rejection(await delete(owner, draft)) == (
+        "import_in_progress",
+        {"import_id": job["id"]},
+    )
+    assert await run_task(worker, "import_seats")
+    assert (await delete(owner, draft)).status_code == 204
+
+
+async def test_deleting_again_reports_not_found(api, owner):
+    draft = await create_draft(api, owner)
+    assert (await delete(owner, draft)).status_code == 204
+    response = await delete(owner, draft)
+    assert (response.status_code, error_code(response)) == (404, "not_found")

@@ -1,4 +1,4 @@
-"""活動的建立、修改、發布與停售，以及其他模組共用的可見性與權限規則。"""
+"""活動的建立、修改、發布、停售與刪除，以及其他模組共用的可見性與權限規則。"""
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -152,6 +152,25 @@ async def end_sale(db: Database, user: User, event_id: int) -> tuple[Event, bool
         return await load_visible_event(connection, user, event_id), True
 
 
+async def delete_event(db: Database, user: User, event_id: int) -> None:
+    """刪除活動，連同區域、座位與匯入紀錄。有過訂單時不可刪除，包含已取消與逾時的（E4）。"""
+    async with db.transaction() as connection:
+        ensure_can_manage(user, await load_visible_event(connection, user, event_id))
+        # 熱賣時隨時都有下單持有活動的鎖，下方的 FOR UPDATE 可能一直等待，因此必須先檢查
+        await _ensure_no_orders(connection, event_id)
+        # `lock_event` 擋不住下單，因此使用更強的鎖
+        locked_id = await connection.scalar(
+            text("SELECT id FROM events WHERE id = :id FOR UPDATE"), {"id": event_id}
+        )
+        await checkpoint(Checkpoint.EVENT_DELETE_LOCKED)
+        # 等待鎖的期間，活動可能已被刪除、已有訂單，或已開始匯入（I2）
+        if locked_id is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+        await _ensure_no_orders(connection, event_id)
+        await ensure_no_active_import(connection, event_id)
+        await connection.execute(text("DELETE FROM events WHERE id = :id"), {"id": event_id})
+
+
 async def lock_event(connection: AsyncConnection, event_id: int) -> None:
     """鎖定活動直到 transaction 結束。活動不存在時不做任何事，由之後的讀取回覆 not_found。
 
@@ -230,6 +249,14 @@ def _ensure_sale_period(event: Event, request: UpdateEventRequest) -> None:
         if request.sale_ends_at is None:
             raise field_error("sale_starts_at", "必須早於售票結束時間")
         raise field_error("sale_ends_at", "必須晚於開賣時間")
+
+
+async def _ensure_no_orders(connection: AsyncConnection, event_id: int) -> None:
+    has_orders = await connection.scalar(
+        text("SELECT EXISTS (SELECT FROM orders WHERE event_id = :id)"), {"id": event_id}
+    )
+    if has_orders:
+        raise AppError(ErrorCode.EVENT_HAS_ORDERS)
 
 
 async def _has_seats(connection: AsyncConnection, event_id: int) -> bool:

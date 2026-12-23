@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import Query
+from fastapi import Query, Response
 from pydantic import Field
 
 from app.api.authorization import CurrentUserDep, create_router, requires, requires_login
@@ -102,6 +102,25 @@ async def update_event(
     event = await service.update_event(runtime.db, user, event_id, body)
     runtime.logs.info("event_updated", event_id=event.id, version=event.version)
     return event
+
+
+@router.delete(
+    "/{event_id}",
+    summary="刪除活動",
+    status_code=204,
+    responses=documented_errors(
+        ErrorCode.NOT_FOUND, ErrorCode.EVENT_HAS_ORDERS, ErrorCode.IMPORT_IN_PROGRESS
+    ),
+)
+@requires(Role.ADMIN, Role.USER)
+async def delete_event(event_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep) -> Response:
+    """只限建立者與 Admin。座位與匯入紀錄會一起刪除；只要有過訂單就不可刪除。
+
+    已刪除的活動再次刪除時回覆 `not_found`，因此重送時可視為已完成。
+    """
+    await service.delete_event(runtime.db, user, event_id)
+    runtime.logs.info("event_deleted", event_id=event_id)
+    return Response(status_code=204)
 
 
 @router.post(

@@ -1,4 +1,4 @@
-"""修改、停售與其他操作同時發生，以及持續寫入時翻頁。"""
+"""修改、停售、刪除與其他操作同時發生，以及持續寫入時翻頁。"""
 
 import asyncio
 import itertools
@@ -7,17 +7,18 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import text
 
 from app.core.checkpoints import Checkpoint, pause_at
 from app.modules.auth.roles import Role
+from app.modules.seat_import.jobs import TASK_NAME
 from app.tools.seats import generate_seats
 from tests.support.accounts import log_in, sign_in
 from tests.support.api import make_settings, running_api, warm_up
 from tests.support.database import wait_until_blocked
 from tests.support.events import create_draft, create_published
-from tests.support.imports import csv_file, request_import
+from tests.support.imports import create_import, csv_file, request_import, seat_rows
 from tests.support.orders import outcome, place_order, request_order, sign_in_many
+from tests.support.worker import run_task, running_worker
 
 pytestmark = pytest.mark.usefixtures("consistent_data")
 
@@ -43,6 +44,12 @@ async def admin(api):
     return await sign_in(api, Role.ADMIN)
 
 
+@pytest.fixture
+async def worker(database_url):
+    async with running_worker(database_url) as runtime:
+        yield runtime
+
+
 async def patch(account, event, **changes):
     body = {"version": event["version"]} | changes
     return await account.client.patch(f"/events/{event['id']}", json=body)
@@ -56,6 +63,10 @@ async def publish(account, event):
 
 async def end_sale(account, event):
     return await account.client.post(f"/admin/events/{event['id']}/end-sale")
+
+
+async def delete(account, event):
+    return await account.client.delete(f"/events/{event['id']}")
 
 
 # 修改
@@ -235,6 +246,152 @@ async def test_no_order_is_accepted_after_the_sale_ended(replicas, sql):
     assert await sql.fetchval("SELECT count(*) FROM orders") == before["201"]
 
 
+# 刪除
+
+
+async def test_deleting_waits_for_an_order_in_progress(sql, api, owner):
+    """下單已通過檢查但尚未提交時，刪除必須等待，之後得知已有訂單。"""
+    event = await create_published(api, owner)
+    buyer = await sign_in(api)
+    with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
+        ordering = asyncio.create_task(request_order(buyer, event))
+        await gate.reached()
+        deleting = asyncio.create_task(delete(owner, event))
+        await wait_until_blocked(sql)
+        gate.release()
+        assert outcome(await ordering) == "201"
+    assert outcome(await deleting) == "event_has_orders"
+    assert await sql.fetchval("SELECT count(*) FROM events") == 1
+
+
+async def test_deleting_an_event_on_sale_does_not_wait(api, owner):
+    """已有訂單時立即拒絕。若先等待鎖，熱賣時會一直等不到。"""
+    event = await create_published(api, owner)
+    buyer = await sign_in(api)
+    await place_order(buyer, event)
+    with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
+        ordering = asyncio.create_task(request_order(buyer, event))
+        await gate.reached()
+        async with asyncio.timeout(NOT_BLOCKED_SECONDS):
+            assert outcome(await delete(owner, event)) == "event_has_orders"
+        gate.release()
+        assert outcome(await ordering) == "201"
+
+
+async def test_waiting_deletion_does_not_block_others(sql, api, owner, admin):
+    """開賣瞬間刪除時會等待進行中的下單。等待期間不可擋住其他下單、修改，尤其是停售。"""
+    event = await create_published(api, owner)
+    buyer = await sign_in(api)
+    with pause_at(Checkpoint.ORDER_SEATS_LOCKED) as gate:
+        ordering = asyncio.create_task(request_order(buyer, event))
+        await gate.reached()
+        deleting = asyncio.create_task(delete(owner, event))
+        await wait_until_blocked(sql)
+        async with asyncio.timeout(NOT_BLOCKED_SECONDS):
+            await place_order(admin, event)
+            assert outcome(await patch(owner, event, title="新的標題")) == "200"
+            assert outcome(await end_sale(admin, event)) == "200"
+        assert not deleting.done()
+        gate.release()
+        assert outcome(await ordering) == "201"
+    assert outcome(await deleting) == "event_has_orders"
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["order", "edit", "publish", "end_sale", "import", "delete"],
+)
+async def test_operation_waiting_for_the_deletion_reports_not_found(
+    sql, api, owner, admin, operation
+):
+    event = await create_published(api, owner)
+    with pause_at(Checkpoint.EVENT_DELETE_LOCKED) as gate:
+        deleting = asyncio.create_task(delete(owner, event))
+        await gate.reached()
+        request = {
+            "order": lambda: request_order(admin, event),
+            "edit": lambda: patch(owner, event, title="新的標題"),
+            "publish": lambda: publish(owner, event),
+            "end_sale": lambda: end_sale(admin, event),
+            "import": lambda: request_import(owner, event, csv_file("A,R1,1")),
+            "delete": lambda: delete(admin, event),
+        }[operation]
+        waiting = asyncio.create_task(request())
+        await wait_until_blocked(sql)
+        gate.release()
+        assert outcome(await deleting) == "204"
+    assert outcome(await waiting) == "not_found"
+    for table in ("events", "seats", "orders", "import_jobs"):
+        assert await sql.fetchval(f"SELECT count(*) FROM {table}") == 0
+
+
+async def test_deletion_and_orders_at_the_same_time(replicas, sql):
+    """不固定先後順序，重複多次。活動已刪除就沒有任何訂單，有訂單就沒有刪除，且不可 deadlock。"""
+    first, _ = replicas
+    owner = await sign_in(first)
+    buyers = await sign_in_many(8, *replicas)
+    await warm_up(*replicas)
+    results = Counter()
+    for delay in range(12):
+        event = await create_published(first, owner, seats=20)
+
+        async def delete_later(event=event, delay=delay):
+            # 逐次延後，讓刪除分別落在下單的不同階段
+            await asyncio.sleep(delay * 0.002)
+            return await delete(owner, event)
+
+        async with asyncio.timeout(20):
+            deletion, *orders = await asyncio.gather(
+                delete_later(), *(request_order(buyer, event) for buyer in buyers)
+            )
+        outcomes = Counter(map(outcome, orders))
+        created = await sql.fetchval("SELECT count(*) FROM orders WHERE event_id = $1", event["id"])
+        remaining = await sql.fetchval("SELECT count(*) FROM events WHERE id = $1", event["id"])
+        result = outcome(deletion)
+        results[result] += 1
+        if result == "204":
+            assert (remaining, created, outcomes) == (0, 0, {"not_found": 8})
+        else:
+            assert (result, remaining, outcomes) == ("event_has_orders", 1, {"201": 8})
+            assert created == 8
+    # 至少有一次在下單的途中刪除，否則沒有測到同時發生的情況
+    assert results["event_has_orders"]
+
+
+async def test_deleting_while_a_file_is_being_accepted(sql, api, owner):
+    draft = await create_draft(api, owner)
+    with pause_at(Checkpoint.IMPORT_CREATE_LOCKED) as gate:
+        uploading = asyncio.create_task(request_import(owner, draft, csv_file("A,R1,1")))
+        await gate.reached()
+        deleting = asyncio.create_task(delete(owner, draft))
+        await wait_until_blocked(sql)
+        gate.release()
+        assert outcome(await uploading) == "202"
+    assert outcome(await deleting) == "import_in_progress"
+    assert await sql.fetchval("SELECT count(*) FROM import_jobs") == 1
+
+
+async def test_deleting_before_and_during_writing(sql, api, owner, worker):
+    """I2：已領取時拒絕刪除。寫入途中則等待，匯入完成後連同所有座位一起刪除，不可 deadlock。"""
+    draft = await create_draft(api, owner)
+    await create_import(owner, draft, csv_file(*seat_rows(12_000)))
+    with pause_at(Checkpoint.IMPORT_RUN_LOCKED) as claimed:
+        running = asyncio.create_task(run_task(worker, TASK_NAME))
+        await claimed.reached()
+        assert outcome(await delete(owner, draft)) == "import_in_progress"
+        with pause_at(Checkpoint.IMPORT_BATCH_WRITTEN) as writing:
+            claimed.release()
+            await writing.reached()
+            deleting = asyncio.create_task(delete(owner, draft))
+            await wait_until_blocked(sql)
+            writing.release()
+            async with asyncio.timeout(20):
+                assert await running
+                assert outcome(await deleting) == "204"
+    for table in ("events", "seats", "import_jobs"):
+        assert await sql.fetchval(f"SELECT count(*) FROM {table}") == 0
+
+
 # 分頁
 
 
@@ -263,10 +420,7 @@ async def test_pages_under_continuous_writes(replicas, sort):
         nonlocal latest
         while not has_finished.is_set():
             event_ids = [await create() for _ in range(3)]
-            async with first.runtime.db.transaction() as connection:
-                await connection.execute(
-                    text("DELETE FROM events WHERE id = :id"), {"id": event_ids[0]}
-                )
+            assert outcome(await delete(admin, {"id": event_ids[0]})) == "204"
             latest = next(written)
 
     writers = [asyncio.create_task(keep_writing()) for _ in range(4)]

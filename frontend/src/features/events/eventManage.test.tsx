@@ -880,6 +880,10 @@ test('有未儲存的變更時，離開前先確認；重新整理由瀏覽器�
   await user.type(field('標題'), 'x')
   expect(leave()).toBe(false)
   await user.click(button('查看活動頁'))
+  await user.click(await screen.findByRole('button', { name: '繼續編輯' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(field('標題')).toHaveValue('新年爵士夜x')
+  await user.click(button('查看活動頁'))
   await user.click(await screen.findByRole('button', { name: '捨棄並離開' }))
   await waitFor(() => expect(currentPath()).toBe('/events/2'))
 })
@@ -912,6 +916,30 @@ test('有未儲存的變更時，登出前先確認', async () => {
   // 已經確認過，瀏覽器不再詢問一次
   expect(leave()).toBe(true)
   reloadAt.mockRestore()
+})
+
+test('詢問是否離開的期間儲存成功時，說明不會遺失內容', async () => {
+  const { mock } = startDraft()
+  let release: () => void = () => undefined
+  const isReleased = new Promise<void>((done) => (release = done))
+  server.use(
+    http.patch(api('/events/2'), async ({ request }) => {
+      const changes = (await request.json()) as never
+      await isReleased
+      return HttpResponse.json({ ...mock.updateEvent(OWNER, 2, changes), server_time: fromNow(0) })
+    }),
+  )
+  const { user, currentPath } = await openManager()
+  await user.type(field('標題'), 'x')
+  await save(user)
+  await user.click(button('查看活動頁'))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent('你輸入的內容尚未儲存，離開後會遺失。')
+  release()
+  await waitFor(() => expect(dialog).toHaveTextContent('現在離開不會遺失任何內容。'))
+  expect(dialog).not.toHaveTextContent('上傳')
+  await user.click(within(dialog).getByRole('button', { name: '離開' }))
+  await waitFor(() => expect(currentPath()).toBe('/events/2'))
 })
 
 test('儲存期間不可修改，避免遺失輸入', async () => {

@@ -62,8 +62,8 @@ export function LeaveGuard({ when, isUploading = false }: LeaveGuardProps) {
     >
       {when && <p>你輸入的內容尚未儲存，離開後會遺失。</p>}
       {isUploading && <p>座位檔案還在上傳，離開後會中斷，之後需要重新上傳。</p>}
-      {/* 詢問期間上傳已經結束 */}
-      {!isGuarding && <p>上傳已經結束，可以離開。</p>}
+      {/* 詢問期間已經儲存，或上傳已經結束 */}
+      {!isGuarding && <p>現在離開不會遺失任何內容。</p>}
     </Modal>
   )
 }

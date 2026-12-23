@@ -73,6 +73,9 @@ function ManageLoader({ id, onDeleted }: ManageLoaderProps) {
   )
 }
 
+/** 關閉確認視窗後，focus 要移到的位置。 */
+type Destination = 'import' | 'salePeriod' | 'publish' | 'delete'
+
 interface EventManagerProps {
   /** 查詢的結果，會在背景更新。畫面與操作一律使用 `state.base`，見 `EditorState`。 */
   latest: Event
@@ -95,7 +98,9 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
   const hasChanges = isDirty(state)
   const isUploading = useIsMutating({ mutationKey: uploadKey(id) }) > 0
   const importHeading = useRef<HTMLHeadingElement>(null)
-  const [destination, setDestination] = useState<{ name: 'import' | 'salePeriod' } | null>(null)
+  const publishButton = useRef<HTMLButtonElement>(null)
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const [destination, setDestination] = useState<{ name: Destination } | null>(null)
 
   // 確認視窗開啟時不更新，否則使用者會在沒有看過的情況下發布別人剛修改的內容
   const isPaused = dialog !== null || update.isPending
@@ -103,12 +108,18 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
     if (!isPaused) dispatch({ type: 'fetched', event: latest })
   }, [latest, isPaused])
 
-  // 確認視窗卸載後才能移動 focus，否則會被視窗移回
+  // 確認視窗卸載後才能移動 focus，否則會被視窗移回。視窗直接卸載時，不會自行還原 focus
   useEffect(() => {
-    if (destination?.name === 'import') importHeading.current?.focus()
-    if (destination?.name === 'salePeriod') document.getElementById(inputId('sale_ends_at'))?.focus()
+    if (destination === null) return
+    const targets: Record<Destination, HTMLElement | null> = {
+      import: importHeading.current,
+      salePeriod: document.getElementById(inputId('sale_ends_at')),
+      publish: publishButton.current,
+      delete: deleteButton.current,
+    }
+    targets[destination.name]?.focus()
   }, [destination])
-  const goTo = (name: 'import' | 'salePeriod') => {
+  const goTo = (name: Destination) => {
     setDialog(null)
     setDestination({ name })
   }
@@ -148,11 +159,17 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
           <div className={styles.actions}>
             <Button onClick={() => void navigate(`/events/${id}`)}>查看活動頁</Button>
             <Button onClick={() => void navigate(`/events/${id}/reports`)}>報表</Button>
-            <Button danger disabled={update.isPending} onClick={() => setDialog('delete')}>
+            <Button
+              ref={deleteButton}
+              danger
+              disabled={update.isPending}
+              onClick={() => setDialog('delete')}
+            >
               刪除活動
             </Button>
             {event.status === 'draft' && (
               <Button
+                ref={publishButton}
                 type="primary"
                 disabled={hasChanges || update.isPending}
                 onClick={() => setDialog('publish')}
@@ -225,7 +242,7 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
           }}
           onViewImport={() => goTo('import')}
           onEditSalePeriod={() => goTo('salePeriod')}
-          onClose={() => setDialog(null)}
+          onClose={() => goTo('publish')}
         />
       )}
       {dialog === 'delete' && (
@@ -236,7 +253,7 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
             onDeleted()
           }}
           onViewImport={() => goTo('import')}
-          onClose={() => setDialog(null)}
+          onClose={() => goTo('delete')}
         />
       )}
       <LeaveGuard when={hasInput(state)} isUploading={isUploading} />

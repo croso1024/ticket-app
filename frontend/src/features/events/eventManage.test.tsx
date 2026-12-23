@@ -710,6 +710,20 @@ test('刪除後回到我的活動，不再查詢已刪除的活動', async () =>
   expect(requested.map(({ path }) => path)).toEqual(['/events'])
 })
 
+test.each([
+  ['發布活動', '返回編輯'],
+  ['刪除活動', '保留活動'],
+] as const)('關閉「%s」的視窗後，focus 回到原本的按鈕', async (name, cancel) => {
+  startDraft()
+  const { user } = await openManager()
+  const { element } = await openDialog(user, name)
+  await user.click(within(element).getByRole('button', { name: cancel }))
+  await waitFor(() => expect(button(name)).toHaveFocus())
+  await openDialog(user, name)
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(button(name)).toHaveFocus())
+})
+
 test('已有訂單時無法刪除，只能關閉視窗', async () => {
   const { mock } = startDraft('user', {
     status: 'published',

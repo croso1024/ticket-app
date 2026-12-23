@@ -65,7 +65,7 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 
 | 階段 | 內容 | 狀態 |
 |---|---|---|
-| 0. 基礎 | 本次的決定、退款的告警門檻（M11）、`request` 支援 `DELETE` 與上傳、`canManageEvent` 與 `canExportReports`、錯誤提示 | 進行中 |
+| 0. 基礎 | 本次的決定、退款的告警門檻（M11）、`request` 支援 `DELETE` 與上傳、`canManageEvent` 與 `canExportReports`、錯誤提示 | 已完成 |
 | 1. 設計稿 | 活動管理、座位匯入、報表、Admin 訂單、入口、缺少的錯誤提示 | 進行中，完成後由使用者確認 |
 | 2. 報表 | `/events/:eventId/reports`：選擇時區、進度、下載、刪除 | 未開始 |
 | 3. 活動管理 | `/events/new`、`/events/:eventId/manage`：建立、修改、發布、刪除，以及列表的「我的活動」 | 未開始 |

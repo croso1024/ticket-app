@@ -9,6 +9,7 @@ from app.core.errors import AppError, ErrorCode
 from app.modules.auth.roles import Role
 from app.modules.auth.service import User
 from app.modules.events.models import CreateEventRequest, Event, SaleStatus
+from app.modules.events.zones import save_zones
 from app.modules.seat_import.active import ensure_no_active_import
 
 # clock_timestamp() 每次呼叫的結果不同，因此只在子查詢取得一次
@@ -23,17 +24,20 @@ _SALE_STATUS = """
     END
 """
 
+# EventContent 的欄位。`clock` 必須提供 server_time
+EVENT_COLUMNS = f"""
+    events.id, events.title, events.description, events.category, events.venue,
+    events.status, events.sale_starts_at, events.sale_ends_at, events.version,
+    events.created_by, events.created_at,
+    {_SALE_STATUS} AS sale_status,
+    (
+        SELECT json_agg(json_build_object('zone_code', zone_code, 'price', price) ORDER BY id)
+        FROM event_zones WHERE event_id = events.id
+    ) AS zones
+"""
+
 _SELECT_EVENT = text(f"""
-    SELECT events.id, events.title, events.description, events.category, events.venue,
-           events.status, events.sale_starts_at, events.sale_ends_at, events.version,
-           events.created_by, events.created_at, clock.server_time,
-           {_SALE_STATUS} AS sale_status,
-           (
-               SELECT json_agg(
-                   json_build_object('zone_code', zone_code, 'price', price) ORDER BY id
-               )
-               FROM event_zones WHERE event_id = events.id
-           ) AS zones
+    SELECT {EVENT_COLUMNS}, clock.server_time
     FROM events CROSS JOIN {_CLOCK}
     WHERE events.id = :id
 """)
@@ -59,13 +63,7 @@ async def create_event(db: Database, user: User, request: CreateEventRequest) ->
             """),
             {"created_by": user.id, **request.model_dump(exclude={"zones"})},
         )
-        await connection.execute(
-            text("""
-                INSERT INTO event_zones (event_id, zone_code, price)
-                VALUES (:event_id, :zone_code, :price)
-            """),
-            [{"event_id": event_id, **zone.model_dump()} for zone in request.zones],
-        )
+        await save_zones(connection, event_id, request.zones)
         event = await load_visible_event(connection, user, event_id)
     await checkpoint(Checkpoint.EVENT_CREATED)
     return event
@@ -87,8 +85,7 @@ async def publish_event(
         ensure_can_manage(user, event)
         if event.status == "published":
             return event, False
-        if event.version != version:
-            raise AppError(ErrorCode.VERSION_CONFLICT, details={"current_version": event.version})
+        _ensure_version(event, version)
         # I1：建立匯入 job 時也會鎖定活動，兩者不會交錯
         await ensure_no_active_import(connection, event_id)
         if event.sale_ends_at <= event.server_time:
@@ -162,6 +159,11 @@ def _can_manage(user: User, event: Event) -> bool:
 def _is_manager(user: User, *, created_by: int) -> bool:
     # 建立者被改為 Viewer 後不再具有建立者的權限，也看不到自己的草稿
     return user.role is Role.ADMIN or (user.role is Role.USER and user.id == created_by)
+
+
+def _ensure_version(event: Event, version: int) -> None:
+    if event.version != version:
+        raise AppError(ErrorCode.VERSION_CONFLICT, details={"current_version": event.version})
 
 
 async def _has_seats(connection: AsyncConnection, event_id: int) -> bool:

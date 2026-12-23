@@ -118,7 +118,7 @@ curl -s -b /tmp/cookies.txt -X DELETE $API/events/1/exports/1
 | 座位匯入 | 畫面尚未實作，可使用 API，見[匯入座位](#匯入座位) |
 | 建立、修改、發布與刪除活動 | 畫面尚未實作，可使用 API |
 | 報表 | 畫面尚未實作，可使用 API，見[匯出報表](#匯出報表) |
-| 監控與告警、使用者管理 | 尚未實作 |
+| 監控與告警、使用者管理、日誌查詢（Admin） | 可用 |
 
 ## 執行測試
 
@@ -151,11 +151,11 @@ docker compose exec api python -m app.tools.consistency
 
 ## 技術棧
 
-後端為 Python 3.13、FastAPI、SQLAlchemy Core 與 PostgreSQL 18，前端為 React、TypeScript、Vite 與 Ant Design，座位圖以 Canvas 繪製。以 Nginx 作為 Gateway，並以 Docker Compose 部署。選型與取捨見 [DESIGN.md](DESIGN.md) 第二節。
+後端為 Python 3.13、FastAPI、SQLAlchemy Core 與 PostgreSQL 18，前端為 React、TypeScript、Vite 與 Ant Design，座位圖以 Canvas 繪製，監控圖表使用 ECharts。以 Nginx 作為 Gateway，並以 Docker Compose 部署。選型與取捨見 [DESIGN.md](DESIGN.md) 第二節。
 
 ## 已知問題與未完成項目
 
-- 尚未實作：建立與修改活動、座位匯入與報表的操作畫面（皆可使用 API）、監控與告警，以及管理者的操作介面。
+- 尚未實作：建立與修改活動、座位匯入、報表與 Admin 訂單管理的操作畫面（皆可使用 API）。
 - 即時座位圖的訊息不壓縮，觀看人數很多時流量較大（`DESIGN.md`「即時座位圖」）。
 - 下單使用的 idempotency key 不會自動清除（`DESIGN.md` B32）。
 - Swagger UI 的網頁資源由 CDN 載入，無法連上網路時看不到畫面，但不影響 API。

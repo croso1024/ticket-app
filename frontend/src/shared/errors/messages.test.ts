@@ -12,6 +12,7 @@ test.each([
   'email_already_registered',
   'unauthenticated',
   'forbidden',
+  'cannot_modify_self',
   'not_found',
   'validation_failed',
   'service_unavailable',

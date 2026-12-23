@@ -5,7 +5,7 @@
 ## 目前狀態
 
 - **已完成**：第一輪的所有項目，皆以真正的 API 經由 Gateway 驗收。
-- **下一步**：[範圍](#範圍)中「暫不進行」的項目，順序見 `PLAN.md`。
+- **第二輪**：監控、使用者、日誌的畫面已在 `feat/monitoring` 完成，其餘待設計稿完成後開始，見[第二輪](#第二輪)。
 - **最後核對的版本**：`main` 的 `484ccb1`（已合併後端第 4、5 項）。開始新的項目前，以 `git diff 484ccb1 main -- docs/API.md DESIGN.md` 查看規格的變更。
 
 ## 結論
@@ -56,6 +56,30 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 | [x] **F4. 活動列表** | 自動化測試，並以真正的 API 在瀏覽器操作搜尋、分類與翻頁 | |
 | [x] **F8. 提前結束售票的確認視窗** | 自動化測試，並以真正的 API 在瀏覽器操作 | |
 | [x] **F9. 錯誤提示** | 第一輪會遇到的 `code` 已逐一核對，未知的 `code` 視為系統錯誤 | 匯入、報表、管理頁的 `code` 隨該頁面加入 |
+
+### 第二輪
+
+以 `feat/monitoring` 為基礎，並以該分支的 `docs/API.md` 與 `DESIGN.md` 為準。
+
+| 畫面 | 狀態 | 設計稿 | 程式 |
+|---|---|---|---|
+| 監控與告警 `/admin/monitor` | 已完成，以真正的 API 確認 | 有 | `src/features/monitoring/` |
+| 使用者 `/admin/users`、日誌 `/admin/logs` | 已完成，以真正的 API 確認 | 待補繪，依現有的畫面 | `src/features/admin/` |
+| 建立與修改活動，包含區域與票價、`version_conflict` | 未開始，後端已完成 | 待繪製 | |
+| 發布與刪除活動、自己的草稿列表 | 未開始，後端已完成 | 待繪製 | |
+| 座位匯入：上傳、進度、錯誤報告 | 未開始，後端已完成 | 待繪製 | |
+| 報表匯出：選擇時區、進度、下載、刪除 | 未開始，後端已完成 | 待繪製 | |
+| Admin 訂單管理 | 未開始，後端已完成 | 待繪製 | |
+| 登入、註冊、活動列表、我的訂單 | 第一輪已完成 | 待補繪，依現有的畫面 | `src/features/auth/`、`events/`、`orders/` |
+| 錯誤提示：`event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`、`too_many_exports` | 隨對應的畫面加入 | 待補繪 | |
+
+**可沿用的部分**
+
+- **Admin 的頁面**：放在 `routes.tsx` 的 `RequireAdmin` 之下，並以 `isAdmin` 決定是否顯示導覽連結。`nginx.conf` 已包含 `/admin`；新增其他第一層路徑時必須同步修改，由 `routes.test.ts` 檢查。
+- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`。匯入、報表、活動管理的 `error.code` 尚未加入 `shared/errors/messages.ts`。
+- **`request`**：支援 `GET`、`POST`、`PATCH`。修改活動、刪除、上傳檔案與下載報表需要另外擴充。
+- **mock**：`VITE_MOCK` 新增 `monitoring` 與 `admin`。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態。
+- 使用者與日誌若之後有設計稿，只需調整外觀，行為的測試可以保留。
 
 只以 mock 驗證的項目一律標示「已實作，未串接」，不可寫成完成。
 

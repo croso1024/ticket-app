@@ -5,7 +5,7 @@ const API_PREFIX = '/api/v1'
 /** 付款會在同一個請求內等待金流服務，最多 5 秒，因此必須更長。 */
 export const REQUEST_TIMEOUT_MS = 15_000
 
-type QueryValue = string | number | readonly string[] | undefined
+type QueryValue = string | number | boolean | readonly string[] | undefined
 
 export interface RequestOptions {
   body?: unknown
@@ -15,7 +15,7 @@ export interface RequestOptions {
 }
 
 export async function request<T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH',
   path: string,
   { body, query, headers, signal }: RequestOptions = {},
 ): Promise<T> {

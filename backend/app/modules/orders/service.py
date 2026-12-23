@@ -57,6 +57,11 @@ async def create_order(
                 connection, user, event_id, picked, runtime.settings.order_hold_seconds
             )
             await idempotency.save_order(connection, idempotency_key, order)
+    # 提交後才計數。重送的請求在此之前已返回，不會重複計算（M7）
+    if order is not None:
+        runtime.metrics.record_order_created(event_id)
+    elif rejection is not None and rejection.code is ErrorCode.SEATS_UNAVAILABLE:
+        runtime.metrics.record_seats_unavailable(event_id)
     await checkpoint(Checkpoint.ORDER_CREATED)
 
     for overdue in expired:

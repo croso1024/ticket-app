@@ -22,6 +22,8 @@ class Checkpoint(StrEnum):
     WORKER_STARTED = "worker.started"
     # 登入時密碼已驗證，尚未建立憑證
     LOGIN_PASSWORD_VERIFIED = "auth.login.password_verified"
+    # 修改使用者時已取得鎖，尚未確認操作者的身分
+    USER_UPDATE_LOCKED = "admin.users.update.locked"
     # 建立活動的 transaction 已提交，尚未回應
     EVENT_CREATED = "events.create.committed"
     # 發布時已鎖定活動，尚未檢查狀態

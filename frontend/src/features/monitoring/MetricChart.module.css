@@ -1,0 +1,124 @@
+.card {
+  display: flex;
+  flex: 1 1 400px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 18px 12px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #dde1e8;
+}
+
+.wide {
+  flex-basis: 100%;
+}
+
+.alerting {
+  box-shadow: inset 0 0 0 2px #c4210f;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.values {
+  display: flex;
+  gap: 18px;
+}
+
+.values > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* 與折線相同的顏色，作為圖例。只有一條線時不需要 */
+.values i {
+  align-self: center;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.values strong {
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.wide .values strong {
+  font-size: 22px;
+}
+
+.stale strong {
+  color: #667080;
+}
+
+.plot {
+  position: relative;
+}
+
+/* ECharts 會在容器寫入 position: relative，因此大小由此決定 */
+.canvas {
+  height: 160px;
+}
+
+.crosshair {
+  position: absolute;
+  top: 12px;
+  bottom: 8px;
+  width: 1px;
+  background: #14171f;
+  pointer-events: none;
+}
+
+.gap {
+  position: absolute;
+  top: 12px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  color: #3c4452;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.middle,
+.trailing {
+  background: #ebeef2;
+}
+
+.gap b {
+  z-index: 1;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* 文字之後有格線或折線 */
+.leading b,
+.gap .outside {
+  background: #ffffffd9;
+}
+
+.gap .outside {
+  position: absolute;
+  right: calc(100% + 8px);
+}
+
+.times {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6px 0 52px;
+  font-size: 12px;
+}

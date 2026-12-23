@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
+from app.core.shared_reads import SharedReads
 from app.modules.realtime.seat_maps import natural_key
-from app.modules.realtime.shared_reads import SharedReads
 
 
 class Source:

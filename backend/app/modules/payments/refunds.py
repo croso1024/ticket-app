@@ -10,7 +10,9 @@ async def request_refund(connection: AsyncConnection, payment_id: int) -> None:
         text("""
             UPDATE payments
             SET status = 'refund_pending', next_attempt_at = clock_timestamp(),
-                refund_requested_at = clock_timestamp()
+                refund_requested_at = clock_timestamp(),
+                -- 需要退款代表付款已成功。尚無紀錄時，代表剛得知成功就因訂單逾時而退款（B2）
+                succeeded_at = coalesce(succeeded_at, clock_timestamp())
             WHERE id = :id
         """),
         {"id": payment_id},

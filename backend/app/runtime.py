@@ -9,6 +9,7 @@ from app.core import checkpoints
 from app.core.config import Settings
 from app.core.database import Database
 from app.core.logs import PostgresLogWriter, ServiceLogger, ServiceLogHandler, ServiceName
+from app.modules.monitoring.collector import MetricsCollector
 from app.modules.payments.gateway import (
     HttpPaymentGateway,
     PaymentGateway,
@@ -22,6 +23,8 @@ class Runtime:
     db: Database
     logs: ServiceLogger
     payments: PaymentGateway
+    # 只由 API 寫入資料庫
+    metrics: MetricsCollector
 
 
 @asynccontextmanager
@@ -44,7 +47,7 @@ async def create_runtime(settings: Settings, service: ServiceName) -> AsyncItera
         payments = HttpPaymentGateway(
             client, logs, timeout_seconds=settings.payment_service_timeout_seconds
         )
-        yield Runtime(settings, db, logs, payments)
+        yield Runtime(settings, db, logs, payments, MetricsCollector())
     finally:
         await client.aclose()
         await db.close()

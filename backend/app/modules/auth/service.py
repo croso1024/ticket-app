@@ -150,7 +150,7 @@ async def find_valid_token_hashes(db: Database, token_hashes: Collection[bytes])
 async def set_role(connection: AsyncConnection, user_id: int, role: Role) -> None:
     """修改角色，並在同一個 transaction 刪除此使用者的所有憑證（A3）。角色相同時不做任何事。
 
-    只負責資料的變更。操作者的檢查（A9、A10）由使用者管理的端點負責（docs/PLAN.md 第 9 項）。
+    只負責資料的變更。操作者的檢查（A9、A10）見 app/modules/admin/users.py。
     """
     result = await connection.execute(
         text("UPDATE users SET role = :role WHERE id = :id AND role <> :role RETURNING id"),

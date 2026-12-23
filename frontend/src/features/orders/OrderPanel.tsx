@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { hasCode } from '@/api/errors'
 import type { Order, OrderStatus } from '@/api/types'
-import { useUser } from '@/features/auth/session'
+import { isAdmin, useUser } from '@/features/auth/session'
 import { ErrorNotice, NoticeBox } from '@/shared/errors/NoticeBox'
 import { formatDuration, formatMoney } from '@/shared/format'
 import { secondsUntil, useServerClock } from '@/shared/time/serverClock'
@@ -34,7 +34,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
   const isBusy = payment.isPending || cancellation.isPending
   // 後端只允許本人付款；Admin 可查看並取消他人的訂單
   const canPay = (scene === 'pending' || scene === 'failed') && order.user.id === user.id
-  const question = cancelQuestion(scene, order, user.role === 'admin')
+  const question = cancelQuestion(scene, order, isAdmin(user))
   const isOver = order.status === 'expired' || order.status === 'cancelled'
 
   return (

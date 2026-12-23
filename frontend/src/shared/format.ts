@@ -10,6 +10,31 @@ export function formatDateTime(time: string): string {
   return `${year}${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** 0～1 的比率，例如 `0.22%`、`17.9%`。 */
+export function formatPercent(rate: number): string {
+  const percent = rate * 100
+  return `${Number(percent.toFixed(percent < 10 ? 2 : 1))}%`
+}
+
+/** 使用者所在時區的時刻，例如 `12:00:05`。 */
+export function formatClock(time: string): string {
+  const date = new Date(time)
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+/** 例如 `12/24 12:00:05 至 12:01:20`。跨日時兩者都有日期。 */
+export function formatPeriod(start: string, end: string): string {
+  const isSameDay = new Date(start).toDateString() === new Date(end).toDateString()
+  return `${formatDateTimeSeconds(start)} 至 ${isSameDay ? formatClock(end) : formatDateTimeSeconds(end)}`
+}
+
+export const formatDateTimeSeconds = (time: string) =>
+  `${formatDateTime(time)}:${pad(new Date(time).getSeconds())}`
+
+/** 精確到毫秒，用於日誌。 */
+export const formatLogTime = (time: string) =>
+  `${formatDateTimeSeconds(time)}.${String(new Date(time).getMilliseconds()).padStart(3, '0')}`
+
 /** 倒數，例如 `04:12`、`01:04:36`、`3 天 01:04:36`。 */
 export function formatDuration(totalSeconds: number): string {
   const days = Math.floor(totalSeconds / 86_400)

@@ -189,9 +189,8 @@
 | `GET /admin/metrics` | 每秒系統指標，已合併所有副本 | ✓ | ✗ | ✗ | ✗ | 200 | | M1、M2、M7、M9 |
 | `GET /admin/alerts` | 告警，進行中與已結束 | ✓ | ✗ | ✗ | ✗ | 200 | | M1、M3、M4、M8 |
 
-- 指標的參數為 `window_seconds`，預設 300。每次都回傳整個區間，不提供「只取新資料」：副本的時鐘可能不一致，較晚寫入的資料會落在已取得的時間點。區間固定，因此 `next_cursor` 一律為 `null`。
-- 告警的參數為 `status`（`active` 或 `resolved`）。
-- 兩者的欄位於 `docs/PLAN.md` 第 9 項與資料表一併定案。
+- 指標的參數為 `window_seconds`，1～900，預設 300。欄位見[監控指標](#監控指標)。每次都回傳整個區間，不提供「只取新資料」：副本的時鐘可能不一致，較晚寫入的資料會落在已取得的時間點。區間固定，因此 `next_cursor` 一律為 `null`。
+- 告警的參數為 `status`（`active` 或 `resolved`，不提供時兩者皆列出）、`limit` 與 `cursor`。欄位見[告警](#告警)。
 
 ### 系統管理
 
@@ -201,9 +200,10 @@
 | `PATCH /admin/users/{user_id}` | 修改 `role` 或 `is_active` | ✓ 不可為自己 | ✗ | ✗ | ✗ | 200 | `cannot_modify_self` | A1、A3～A6、A8～A10 |
 | `GET /admin/logs` | 以 `request_id` 查詢各服務的日誌 | ✓ | ✗ | ✗ | ✗ | 200 | | M5、M12、M13 |
 
-- 使用者列表可用 `q`（email 關鍵字）、`role`、`is_active` 篩選。
+- 使用者列表由新到舊，可用 `q`（email 關鍵字，不分大小寫）、`role`、`is_active` 篩選。欄位見[使用者與日誌](#使用者與日誌)。
+- 修改使用者時傳入 `role`、`is_active` 至少一項，回傳修改後的使用者。有變更時，該使用者的所有憑證從下一個請求起失效（A3）；內容相同時不影響憑證。
 - 兩位 Admin 同時停用或降級對方時，後處理的一方已不是 Admin，回覆 `forbidden`（A10）。
-- 日誌的 `request_id` 為必填，比對 `request_id` 與 `parent_request_id`。查無資料時回傳空的 `items`。日誌為批次寫入，剛結束的請求可能稍後才查得到。
+- 日誌由舊到新，`limit` 預設 100。`request_id` 為必填，比對 `request_id` 與 `parent_request_id`。查無資料時回傳空的 `items`。日誌為批次寫入，剛結束的請求可能稍後才查得到。
 
 ### 不需登入的端點
 
@@ -469,6 +469,106 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - 金額為數值。時間為指定時區，並於標題註明，例如「建立時間（Asia/Taipei）」。
 - 已過期限但尚未處理的訂單顯示為「已逾時」（B25）。
 - 三個工作表的數字互相吻合，但不代表單一時間點（P8）。
+
+### 監控指標
+
+`GET /admin/metrics?window_seconds=300`：
+
+```json
+{
+  "items": [
+    {
+      "at": "2026-12-23T04:00:00Z",
+      "rps": 1420,
+      "error_rate": 0.0,
+      "latency_ms": { "p50": 9, "p95": 446, "p99": 1222 },
+      "connections": 2000,
+      "purchase_failure_rate": 0.18
+    }
+  ],
+  "next_cursor": null,
+  "server_time": "2026-12-23T04:00:02Z",
+  "thresholds": { "error_rate": 0.01, "p95_ms": 2000, "purchase_failure_rate": 0.7 }
+}
+```
+
+- 每秒一筆，由舊到新，固定回傳整個區間。該秒沒有任何副本的資料時，除 `at` 外皆為 `null`。
+- 沒有請求時 `rps` 為 0，`error_rate` 與 `latency_ms` 為 `null`；沒有下單時 `purchase_failure_rate` 為 `null`。
+- 比率為 0～1。`purchase_failure_rate` 為全站合計，告警則依活動判斷（M7）。
+- 區間結束於 `server_time` 的 2 秒前，因為各副本尚未全部寫入最近的數據。
+- `at` 為各副本的本機時間。副本的時鐘較慢時，最近的幾秒會缺少該副本的數據，之後才補上。
+- `latency_ms` 最多高估 15%，不含檔案的上傳與下載。
+- `thresholds` 為告警的門檻，可用環境變數調整，前端不可寫死。
+
+### 告警
+
+`GET /admin/alerts?status=active`，由新到舊：
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "rule": "purchase_failure_rate",
+      "target": "event:3",
+      "event": { "id": 3, "title": "冬日星光演唱會" },
+      "value": 0.82,
+      "threshold": 0.7,
+      "started_at": "2026-12-23T04:06:12Z",
+      "last_triggered_at": "2026-12-23T04:06:40Z",
+      "resolved_at": null
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+| `rule` | `target` | `value` 與 `threshold` 的單位 | 規格 |
+|---|---|---|---|
+| `error_rate` | `system` | 0～1 | M2、M3 |
+| `latency_p95` | `system` | 毫秒 | M3 |
+| `purchase_failure_rate` | `event:<活動編號>` | 0～1 | M7 |
+| `late_payment_rate` | `system` | 0～1 | M14 |
+| `background_stalled` | 工作名稱 | 已等待的秒數 | M11 |
+
+- 工作名稱為 `release_expired_orders`（釋放逾時的訂單）、`number_seat_events`（座位事件編號）、`query_payment_results`（查詢付款結果）、`refund_payments`（退款）、`import_seats`（匯入）、`export_orders`（匯出）。
+- `event` 為觸發當時的活動，之後可能已改名或刪除。只有 `purchase_failure_rate` 有值，其他為 `null`。
+- `value` 與 `threshold` 為最近一次觸發時的數值與門檻。
+- `resolved_at` 為 `null` 代表進行中。同一 `rule` 與 `target` 最多一筆進行中的告警（M8）。
+- 畫面的文字由前端依 `rule` 與 `target` 產生。
+
+### 使用者與日誌
+
+`GET /admin/users` 的 `items`，以及 `PATCH /admin/users/{user_id}` 的回應：
+
+```json
+{
+  "id": 7,
+  "email": "user@example.com",
+  "role": "user",
+  "is_active": true,
+  "created_at": "2026-12-01T02:00:00Z"
+}
+```
+
+`GET /admin/logs` 的 `items`：
+
+```json
+{
+  "logged_at": "2026-12-24T04:00:00.123456Z",
+  "service": "api",
+  "instance_id": "4f0c…",
+  "request_id": "9f2c41d87b3e4a5f8c6d1e2f3a4b5c6d",
+  "parent_request_id": null,
+  "level": "info",
+  "event": "http_request",
+  "payload": { "method": "POST", "path": "/api/v1/orders", "status_code": 201 }
+}
+```
+
+- `service` 為 `api`、`worker` 或 `payment`，`level` 為 `debug`、`info`、`warning` 或 `error`。
+- `logged_at` 為各服務的本機時間，時鐘不一致時，不同服務之間的先後順序可能有誤差。
+- `payload` 的欄位依 `event` 而異，前端以原始內容顯示。
 
 ## 四、WebSocket 與金流回呼
 

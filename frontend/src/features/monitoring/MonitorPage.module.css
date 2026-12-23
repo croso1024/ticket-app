@@ -1,0 +1,56 @@
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 16px 20px;
+  border-radius: 6px;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+}
+
+.status h1 {
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.normal {
+  background: #dcf0e3;
+  color: #125a30;
+}
+
+.alerting {
+  background: #c4210f;
+  color: #fff;
+}
+
+.stale {
+  background: #ffe9c7;
+  color: #5c3700;
+}
+
+.warmingUp {
+  background: #e1e5eb;
+  color: #2b313c;
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.charts {
+  display: flex;
+  flex: 999 1 620px;
+  flex-wrap: wrap;
+  gap: 16px;
+  min-width: 0;
+}

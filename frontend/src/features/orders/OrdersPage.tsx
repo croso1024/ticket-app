@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import type { OrderContent } from '@/api/types'
 import { ErrorNotice } from '@/shared/errors/NoticeBox'
 import { PageError, PageLoading } from '@/shared/PageState'
+import { StatusTag, type TagColor } from '@/shared/StatusTag'
 import { formatDateTime, formatDuration, formatMoney, formatSeat } from '@/shared/format'
 import { clockOffset, secondsUntil, useServerClock } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
@@ -13,7 +14,7 @@ import { orderScene, type OrderScene } from './orderState'
 import styles from './OrdersPage.module.css'
 import { myOrdersQuery } from './queries'
 
-const TAGS: Record<OrderScene, [color: string, text: string]> = {
+const TAGS: Record<OrderScene, [color: TagColor, text: string]> = {
   pending: ['blue', '等待付款'],
   failed: ['red', '付款失敗，可再試'],
   processing: ['blue', '付款處理中'],
@@ -75,7 +76,7 @@ function OrderListItem({ order, offset }: { order: OrderContent; offset: number 
         </span>
       </span>
       <span className={`${styles.side} ${ui.number}`}>
-        <span className={`${styles.tag} ${styles[color]}`}>{text}</span>
+        <StatusTag color={color}>{text}</StatusTag>
         <strong>{formatMoney(order.total)}</strong>
         {(scene === 'pending' || scene === 'failed') && (
           <span className={ui.small}>

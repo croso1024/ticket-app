@@ -114,3 +114,13 @@ class ApiSettings(Settings):
     stream_max_connections: Annotated[int, Field(ge=1, le=100_000)] = 4000
     # 多久確認一次即時連線的憑證（A4）
     session_check_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0
+
+    # 告警的門檻（M3）。比率的單位為 %
+    alert_error_rate_percent: Annotated[float, Field(ge=0, le=100)] = 1.0
+    alert_latency_ms: Annotated[int, Field(ge=1)] = 2000
+    alert_purchase_failure_rate_percent: Annotated[float, Field(ge=0, le=100)] = 70.0
+    alert_late_payment_rate_percent: Annotated[float, Field(ge=0, le=100)] = 10.0
+    # 背景工作等待多久視為停滯（M11）
+    alert_background_delay_seconds: Annotated[float, Field(gt=0, le=3600)] = 10.0
+    # 多久未再觸發即結束（M8）
+    alert_resolve_after_seconds: Annotated[float, Field(gt=0, le=3600)] = 10.0

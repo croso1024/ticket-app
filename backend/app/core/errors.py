@@ -19,6 +19,7 @@ class ErrorCode(Enum):
     INVALID_SIGNATURE = ("invalid_signature", 401, "簽章錯誤")
     FORBIDDEN = ("forbidden", 403, "沒有權限執行此操作")
     ACCOUNT_DISABLED = ("account_disabled", 403, "帳號已停用")
+    CANNOT_MODIFY_SELF = ("cannot_modify_self", 403, "不可修改自己的角色或狀態")
     NOT_FOUND = ("not_found", 404, "找不到指定的資源")
     METHOD_NOT_ALLOWED = ("method_not_allowed", 405, "此路徑不支援這個方法")
     EMAIL_ALREADY_REGISTERED = ("email_already_registered", 409, "此 email 已註冊")

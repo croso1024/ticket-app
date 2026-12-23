@@ -13,10 +13,15 @@ from app.api.middleware import RequestContextMiddleware
 from app.api.origin import OriginMiddleware
 from app.api.responses import install_error_handlers
 from app.core.config import ApiSettings
-from app.core.database import Database
+from app.core.database import Database, describe_unavailable, is_database_unavailable
+from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.events.router import admin_router as admin_events_router
 from app.modules.events.router import router as events_router
+from app.modules.monitoring.alerts import AlertChecker
+from app.modules.monitoring.metrics import MetricsReader
+from app.modules.monitoring.router import router as monitoring_router
+from app.modules.monitoring.writer import MetricsWriter
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
@@ -50,11 +55,32 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
                 pool_size=1,
             )
             hub = app.state.seat_event_hub = SeatEventHub(realtime_db, settings)
+            # 同樣是專用的一條連線。滿載時最需要指標與告警，不可與搶票共用連線池
+            monitoring_db = Database(
+                settings.database_url.get_secret_value(),
+                application_name="api-monitoring",
+                pool_size=1,
+            )
+            app.state.monitoring_db = monitoring_db
+            app.state.metrics_reader = MetricsReader(monitoring_db, settings)
+            metrics_writer = MetricsWriter(
+                monitoring_db,
+                runtime.metrics,
+                instance_id=runtime.logs.instance_id,
+                count_connections=lambda: hub.connection_count,
+            )
+            tasks = [
+                *hub.tasks(),
+                *metrics_writer.tasks(),
+                *AlertChecker(monitoring_db, settings).tasks(),
+            ]
             try:
-                async with _running_in_background(runtime, hub.tasks()):
+                async with _running_in_background(runtime, tasks):
                     yield
+                await _write_remaining_metrics(runtime, metrics_writer)
             finally:
                 await realtime_db.close()
+                await monitoring_db.close()
 
     app = FastAPI(
         title="搶票平台 API",
@@ -78,6 +104,8 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
         admin_orders_router,
         payments_router,
         exports_router,
+        monitoring_router,
+        admin_router,
         health.router,
         docs.router,
     ):
@@ -88,9 +116,20 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
     app.add_middleware(
         RequestContextMiddleware,
         get_logs=lambda: app.state.runtime.logs,
+        get_metrics=lambda: app.state.runtime.metrics,
         unlogged_paths=frozenset({f"{API_PREFIX}/health"}),
     )
     return app
+
+
+async def _write_remaining_metrics(runtime: Runtime, writer: MetricsWriter) -> None:
+    try:
+        await writer.write_remaining()
+    except Exception as error:
+        # 停止時可遺失最後一批（M5），但其他錯誤不可掩蓋
+        if not is_database_unavailable(error):
+            raise
+        runtime.logs.error("database_unavailable", error_type=describe_unavailable(error))
 
 
 @asynccontextmanager

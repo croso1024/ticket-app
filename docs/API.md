@@ -497,7 +497,7 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - 比率為 0～1。`purchase_failure_rate` 為全站合計，告警則依活動判斷（M7）。
 - 區間結束於 `server_time` 的 2 秒前，因為各副本尚未全部寫入最近的數據。
 - `at` 為各副本的本機時間。副本的時鐘較慢時，最近的幾秒會缺少該副本的數據，之後才補上。
-- `latency_ms` 最多高估 15%，不含檔案的上傳與下載。
+- `latency_ms` 為整數，不含檔案的上傳與下載。取整數之前最多高估 15%，不到 1 毫秒的一律為 1。
 - `thresholds` 為告警的門檻，可用環境變數調整，前端不可寫死。
 
 ### 告警

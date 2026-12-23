@@ -710,6 +710,18 @@ test('刪除後回到我的活動，不再查詢已刪除的活動', async () =>
   expect(requested.map(({ path }) => path)).toEqual(['/events'])
 })
 
+test('由列表進入並刪除後，列表更新失敗也不顯示已刪除的活動', async () => {
+  startDraft()
+  const { user } = renderApp('/events?mine=true')
+  await user.click(await screen.findByRole('link', { name: /新年爵士夜/ }))
+  await screen.findByText('管理活動，活動編號 2')
+  server.use(http.get(api('/events'), () => errorResponse(404, 'not_found')))
+  await (await openDialog(user, '刪除活動')).confirm()
+  await screen.findByText('已刪除「新年爵士夜」')
+  expect(await screen.findByText('找不到這個頁面')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /新年爵士夜/ })).not.toBeInTheDocument()
+})
+
 test.each([
   ['發布活動', '返回編輯'],
   ['刪除活動', '保留活動'],

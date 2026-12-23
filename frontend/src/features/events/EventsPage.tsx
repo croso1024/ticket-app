@@ -141,7 +141,7 @@ function EventList({ query }: { query: EventListResult }) {
       {events.map((event) => (
         <EventItem key={event.id} event={event} offset={offset} />
       ))}
-      {query.isFetchNextPageError && <ErrorNotice error={query.error} />}
+      {query.isError && <ErrorNotice error={query.error} />}
       {query.hasNextPage && (
         <Button
           className={styles.more}

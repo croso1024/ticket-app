@@ -188,12 +188,23 @@ export class TicketingMock {
     this.events.delete(id)
   }
 
+  /** 不檢查權限，供匯入的 mock 使用。 */
+  findEvent(id: number): { zones: MockZone[]; seats: MockSeat[] } {
+    const event = this.events.get(id)
+    if (!event) throw new Error('找不到活動')
+    return event
+  }
+
   /** 匯入完成後的結果。區域必須已經存在。 */
   importSeats(eventId: number, imported: Omit<MockZone, 'price'>): void {
-    const event = this.events.get(eventId)
-    const zone = event?.zones.find(({ zone_code }) => zone_code === imported.zone_code)
-    if (!event || !zone) throw new Error('找不到活動或區域')
-    zone.rows.push(...imported.rows)
+    const event = this.findEvent(eventId)
+    const zone = event.zones.find(({ zone_code }) => zone_code === imported.zone_code)
+    if (!zone) throw new Error('找不到區域')
+    for (const { row_label, seat_numbers } of imported.rows) {
+      const row = zone.rows.find((item) => item.row_label === row_label)
+      if (row) row.seat_numbers.push(...seat_numbers)
+      else zone.rows.push({ row_label, seat_numbers: [...seat_numbers] })
+    }
     event.seats.push(...this.newSeats({ ...imported, price: zone.price }))
   }
 

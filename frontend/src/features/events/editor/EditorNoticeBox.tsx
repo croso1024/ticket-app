@@ -10,13 +10,20 @@ interface EditorNoticeBoxProps {
   isLoading: boolean
   loadError: Error | null
   onViewLatest: () => void
+  onViewImport: () => void
 }
 
 /** 管理頁的提示。衝突時由使用者決定何時載入最新版本（U19）。 */
-export function EditorNoticeBox({ state, isLoading, loadError, onViewLatest }: EditorNoticeBoxProps) {
+export function EditorNoticeBox({
+  state,
+  isLoading,
+  loadError,
+  onViewLatest,
+  onViewImport,
+}: EditorNoticeBoxProps) {
   const { notice } = state
   if (notice === null || notice.kind === 'unknown') return null
-  if (notice.kind === 'failed') return <FailedNotice notice={notice} />
+  if (notice.kind === 'failed') return <FailedNotice notice={notice} onViewImport={onViewImport} />
 
   const isStale = notice.kind === 'conflict' || (notice.kind === 'published' && notice.hasOthers)
   return (
@@ -33,8 +40,14 @@ export function EditorNoticeBox({ state, isLoading, loadError, onViewLatest }: E
   )
 }
 
+interface FailedNoticeProps {
+  notice: Extract<EditorNotice, { kind: 'failed' }>
+  /** 建立活動時還沒有匯入，因此不提供。 */
+  onViewImport?: () => void
+}
+
 /** 後端拒絕的原因，以及沒有對應輸入框的欄位錯誤。 */
-export function FailedNotice({ notice }: { notice: Extract<EditorNotice, { kind: 'failed' }> }) {
+export function FailedNotice({ notice, onViewImport }: FailedNoticeProps) {
   if (hasCode(notice.error, 'not_found')) return <LatestError error={notice.error} />
   return (
     <ErrorNotice error={notice.error}>
@@ -44,6 +57,11 @@ export function FailedNotice({ notice }: { notice: Extract<EditorNotice, { kind:
             <li key={message}>{message}</li>
           ))}
         </ul>
+      )}
+      {onViewImport && hasCode(notice.error, 'import_in_progress') && (
+        <button type="button" onClick={onViewImport}>
+          查看匯入進度
+        </button>
       )}
     </ErrorNotice>
   )

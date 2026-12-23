@@ -1,6 +1,6 @@
 import { LockOutlined } from '@ant-design/icons'
 import { Button, Input } from 'antd'
-import { useId, type Dispatch, type ReactNode } from 'react'
+import type { Dispatch, ReactNode } from 'react'
 
 import { formatNumber } from '@/shared/format'
 
@@ -25,6 +25,9 @@ interface EventFieldsProps {
   isDisabled: boolean
 }
 
+/** 同一頁只有一個表單，因此可由其他區塊以固定的 id 移到輸入框。 */
+export const inputId = (field: FieldName) => `event-${field}`
+
 /** 活動內容的輸入框，建立與管理共用。 */
 export function EventFields({ state, dispatch, isDisabled }: EventFieldsProps) {
   const { base, values, errors } = state
@@ -34,6 +37,7 @@ export function EventFields({ state, dispatch, isDisabled }: EventFieldsProps) {
     <OriginalInput state={state} field={field} isDisabled={isDisabled} dispatch={dispatch} />
   )
   const field = (name: Exclude<FieldName, 'zones'>) => ({
+    id: inputId(name),
     label: FIELD_LABELS[name],
     error: errors[name],
     original: original(name),
@@ -157,6 +161,7 @@ export function EventFields({ state, dispatch, isDisabled }: EventFieldsProps) {
 }
 
 interface FieldProps {
+  id: string
   label: string
   error: string | undefined
   original: ReactNode
@@ -167,8 +172,7 @@ interface FieldProps {
   }) => ReactNode
 }
 
-function Field({ label, error, original, children }: FieldProps) {
-  const id = useId()
+function Field({ id, label, error, original, children }: FieldProps) {
   const errorId = `${id}-error`
   return (
     <div className={styles.field}>

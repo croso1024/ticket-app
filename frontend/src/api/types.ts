@@ -162,3 +162,41 @@ export interface LogEntry {
   /** 欄位依 `event` 而異。 */
   payload: Record<string, unknown>
 }
+
+export type ImportMode = 'all_or_nothing' | 'skip_invalid'
+
+/** 列表中的匯入 job。 */
+export interface ImportJobSummary {
+  id: number
+  event_id: number
+  file_name: string
+  mode: ImportMode
+  status: 'pending' | 'running' | 'succeeded' | 'failed'
+  phase: 'validating' | 'writing' | null
+  /** 檢查完整個檔案之前為 null，因 `invalid_file` 或 `too_many_rows` 失敗時也是。 */
+  total_rows: number | null
+  /** 換階段或由其他 worker 接手時從 0 重新計算，因此可能變小。 */
+  processed_rows: number
+  imported_count: number
+  error_count: number
+  failure_reason: 'invalid_file' | 'too_many_rows' | 'invalid_rows' | 'internal_error' | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface ImportRowError {
+  row: number
+  reason:
+    | 'missing_field'
+    | 'invalid_value'
+    | 'unknown_zone'
+    | 'duplicate_in_file'
+    | 'existing_seat'
+  message: string
+}
+
+export interface ImportJob extends ImportJobSummary {
+  /** 依列號排序的前 100 筆。 */
+  errors: ImportRowError[]
+}

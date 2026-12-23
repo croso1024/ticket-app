@@ -1,5 +1,6 @@
 import type { SeatStatus, User } from '@/api/types'
 import { AuthMock, MOCK_USERS } from '@/mocks/auth'
+import { ImportsMock } from '@/mocks/imports'
 import { SeatStreamMock } from '@/mocks/seatHandlers'
 import { regularZone, TicketingMock } from '@/mocks/ticketing'
 import { eventHandlers, orderHandlers } from '@/mocks/ticketingHandlers'
@@ -16,13 +17,15 @@ export function startTicketing(role: keyof typeof MOCK_USERS = 'user') {
   mock.addEvent({ id: 1 }, [regularZone('A', 4800, 2, 5), regularZone('B', 3010, 1, 3)])
   const currentUser = () => auth.current
   const stream = new SeatStreamMock(mock, currentUser)
+  const imports = new ImportsMock(currentUser, mock)
   server.use(
     ...stream.handlers,
+    ...imports.handlers,
     ...auth.handlers,
     ...eventHandlers(mock, currentUser),
     ...orderHandlers(mock, currentUser),
   )
-  return { auth, mock, stream }
+  return { auth, mock, stream, imports }
 }
 
 let keyCount = 0

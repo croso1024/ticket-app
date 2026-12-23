@@ -228,6 +228,9 @@ export function handleSummary(data) {
     `  推送的延遲（座位變更到收到）：${stats('push_latency')}`,
     `  建立連線：${stats('stream_connect_time')}`,
     ...REQUESTS.map((name) => `  ${name}：${stats(`http_req_duration{name:${name}}`)}`),
+    `  全部：${stats('http_req_duration')}`,
+    // 包含連線與等待的時間，且不含即時連線的訊息
+    `RPS：${(count('http_reqs') / (data.state.testRunDurationMs / 1000)).toFixed(0)}`,
     '',
     `座位訊息：每條連線 ${(count('seat_messages') / Math.max(1, count('streams_opened'))).toFixed(0)} 則，` +
       `大小 p50 ${(metric('message_size').med || 0).toFixed(0)}、最大 ${metric('message_size').max || 0} bytes，` +

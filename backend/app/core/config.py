@@ -110,5 +110,7 @@ class ApiSettings(Settings):
     seat_delay_threshold_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0
     # 每場活動保留的訊息數，落後更多的客戶端須重新取得座位狀態（R3）
     seat_backlog_messages: Annotated[int, Field(ge=1, le=1000)] = 25
+    # 每個 API 副本的即時連線數上限。每條約 50KB，4,000 條約 200MB，記憶體上限為 512MB
+    stream_max_connections: Annotated[int, Field(ge=1, le=100_000)] = 4000
     # 多久確認一次即時連線的憑證（A4）
     session_check_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0

@@ -1,6 +1,7 @@
 """啟動點：python -m app.api"""
 
 import os
+import socket
 import sys
 from typing import Any
 
@@ -30,6 +31,18 @@ SERVER_OPTIONS: dict[str, Any] = {
 }
 
 
+# 每條連線在作業系統內的傳送緩衝。預設會自動增加到 4MB，伺服器因此以為慢速客戶端的訊息都已送達，
+# 也占用記憶體。客戶端是同一個內部網路的 Gateway，不影響一般回應的速度
+SEND_BUFFER_BYTES = 64 * 1024
+
+
+def create_listener(host: str, port: int) -> socket.socket:
+    """建立接受連線的 socket。之後的每條連線都會沿用此處的緩衝設定。"""
+    listener = socket.create_server((host, port), backlog=2048)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SEND_BUFFER_BYTES)
+    return listener
+
+
 def main() -> int:
     try:
         settings = ApiSettings.load()
@@ -39,14 +52,13 @@ def main() -> int:
             print(f"- {problem}", file=sys.stderr)
         return 1
 
-    uvicorn.run(
-        create_app(settings, capture_logs=True),
-        host=HOST,
-        # 只有測試會改變 port，讓多個子程序同時執行
-        port=int(os.environ.get("API_PORT", DEFAULT_PORT)),
-        **SERVER_OPTIONS,
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(settings, capture_logs=True), **SERVER_OPTIONS)
     )
-    return 0
+    # 只有測試會改變 port，讓多個子程序同時執行
+    server.run(sockets=[create_listener(HOST, int(os.environ.get("API_PORT", DEFAULT_PORT)))])
+    # 啟動失敗時不會丟出例外
+    return 0 if server.started else 1
 
 
 if __name__ == "__main__":

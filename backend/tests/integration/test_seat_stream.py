@@ -3,16 +3,17 @@
 import asyncio
 import json
 import socket
+from datetime import UTC, datetime
 
 import pytest
 from websockets.exceptions import InvalidStatus
 
 from app.core.database import DatabaseUnavailableError
 from app.modules.auth.roles import Role
-from app.modules.auth.service import set_active, set_role
-from app.modules.realtime import stream
+from app.modules.auth.service import hash_token, set_active, set_role
+from app.modules.realtime import router, stream
 from tests.support.accounts import Account, log_in, sign_in
-from tests.support.api import ALLOWED_ORIGIN, make_settings, running_api
+from tests.support.api import ALLOWED_ORIGIN, error_code, make_settings, running_api
 from tests.support.events import create_draft, create_published
 from tests.support.orders import cancel_order, place_order, seat_ids
 from tests.support.processes import api_process
@@ -254,6 +255,7 @@ async def test_viewer_joining_during_a_read_is_not_given_outdated_events(
 ):
     """讀取期間所有人離開、又有人加入時，讀到的內容屬於先前的位置，不可推送給新的觀看者。"""
     hub = hub_of(api)
+    token_hash = hash_token(buyer.client.cookies["session"])
     source = hub._source
     read = source.read_new_events
     started, released = asyncio.Event(), asyncio.Event()
@@ -266,14 +268,14 @@ async def test_viewer_joining_during_a_read_is_not_given_outdated_events(
         return events
 
     monkeypatch.setattr(source, "read_new_events", slow_read)
-    async with hub.subscribe(event["id"], b"first"):
+    async with hub.subscribe(event["id"], token_hash):
         await place_order(buyer, event, quantity=1)
         await number_events()
         async with asyncio.timeout(5):
             await started.wait()
     await place_order(buyer, event, quantity=2)
     await number_events()
-    async with hub.subscribe(event["id"], b"second") as subscription:
+    async with hub.subscribe(event["id"], token_hash) as subscription:
         assert subscription.channel.position == 3
         released.set()
         await place_order(buyer, event, quantity=1)
@@ -368,15 +370,15 @@ async def publish_until(channel, stop: asyncio.Event) -> None:
 
 async def test_slow_client_is_resynchronized_without_growing_memory(api, server, buyer, event):
     """停止接收時，伺服器不累積訊息，其他客戶端不受影響。恢復後先收到 resync，再收到最新的事件。"""
-    small_buffer = socket.socket()
-    small_buffer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-    host, port = server.removeprefix("ws://").split(":")
-    small_buffer.connect((host, int(port)))
-    small_buffer.setblocking(False)
     stop = asyncio.Event()
     async with (
         open_stream(
-            server, buyer, event["id"], sock=small_buffer, max_queue=1, close_timeout=0.1
+            server,
+            buyer,
+            event["id"],
+            sock=small_receive_buffer(server),
+            max_queue=1,
+            close_timeout=0.1,
         ) as slow,
         open_stream(server, buyer, event["id"]) as fast,
     ):
@@ -419,3 +421,153 @@ async def test_client_that_never_reads_is_released(api, server, buyer, event, mo
         await wait_until_equal(lambda: connections(api), 0)
         stop.set()
         await publishing
+
+
+async def test_backlog_in_the_operating_system_is_limited(api, server, buyer, event):
+    """訊息的速度接近真實情況時，也必須發現客戶端落後。
+
+    作業系統的傳送緩衝預設會自動增加到數 MB，足以吸收十多秒的訊息，伺服器因此以為都已送達。
+    """
+    async with open_stream(
+        server, buyer, event["id"], sock=small_receive_buffer(server), max_queue=1
+    ) as slow:
+        await wait_until_equal(lambda: connections(api), 1)
+        [channel] = hub_of(api)._channels.values()
+        # 共約 2MB，小於預設的上限
+        for _ in range(100):
+            start = channel.position + 1
+            channel.publish_events([seat_event(start + index, index) for index in range(400)])
+            await asyncio.sleep(0.005)
+        assert (await receive(slow, "resync"))["type"] == "resync"
+
+
+def small_receive_buffer(server: str) -> socket.socket:
+    """接收緩衝很小的連線，讓積壓留在伺服器端。"""
+    host, port = server.removeprefix("ws://").split(":")
+    client = socket.socket()
+    client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    client.connect((host, int(port)))
+    client.setblocking(False)
+    return client
+
+
+async def test_heartbeat_carries_the_time_it_was_sent(api, server, buyer, event):
+    """前端以此發現訊息在途中積壓。第一則於連線後立即送出，作為比較的基準。"""
+    async with open_stream(server, buyer, event["id"]) as connection:
+        messages = [await receive(connection, "heartbeat") for _ in range(3)]
+        await asyncio.sleep(0.5)
+        # 已送出但尚未讀取的訊息，保留原本的時間
+        late = await receive(connection, "heartbeat")
+    times = [datetime.fromisoformat(message["sent_at"]) for message in (*messages, late)]
+    assert times == sorted(times)
+    assert (datetime.now(UTC) - times[-1]).total_seconds() > 0.3
+
+
+# 資料庫沒有回應。以鎖定資料表重現：查詢會一直等待，如同連線中斷卻沒有關閉
+
+
+async def test_unresponsive_read_does_not_block_later_requests(api, sql, buyer, event, monkeypatch):
+    """所有觀看者共用同一次讀取，沒有時間上限時會一起停住，資料庫恢復後也不會好。"""
+    monkeypatch.setattr("app.modules.realtime.seat_maps.READ_TIMEOUT_SECONDS", 0.2)
+    path = f"/events/{event['id']}/seats/status"
+    async with sql.transaction():
+        await sql.execute("LOCK TABLE seat_events IN ACCESS EXCLUSIVE MODE")
+        async with asyncio.timeout(3):
+            responses = await asyncio.gather(*(buyer.client.get(path) for _ in range(5)))
+        assert {error_code(response) for response in responses} == {"service_unavailable"}
+    assert (await buyer.client.get(path)).status_code == 200
+
+
+async def test_unresponsive_subscription_does_not_block_the_others(
+    api, server, sql, buyer, event, number_events, monkeypatch
+):
+    """推送只有一條資料庫連線，新的訂閱不可一直占用。"""
+    monkeypatch.setattr("app.modules.realtime.hub.QUERY_TIMEOUT_SECONDS", 0.2)
+    other = await create_published(api, buyer)
+    async with open_stream(server, buyer, event["id"]) as watching:
+        async with sql.transaction():
+            await sql.execute("LOCK TABLE seat_events IN ACCESS EXCLUSIVE MODE")
+            with pytest.raises(InvalidStatus):
+                async with asyncio.timeout(3), open_stream(server, buyer, other["id"]):
+                    pass
+        await place_order(buyer, event)
+        await number_events()
+        assert (await receive(watching, "seats"))["to_seq"] == 1
+
+    async def logged() -> set[str]:
+        rows = await sql.fetch("SELECT event FROM service_logs WHERE level = 'error'")
+        return {row["event"] for row in rows}
+
+    # 不可記為程式的錯誤，否則會誤導排查方向
+    await wait_until_equal(logged, {"database_unavailable"})
+
+
+# 連線數與客戶端的行為
+
+
+async def test_connections_are_limited(database_url):
+    """每條連線都占用記憶體。超過上限時請前端稍後重試，不影響既有的連線。"""
+    settings = make_settings(
+        database_url, stream_max_connections=2, seat_heartbeat_interval_seconds=0.1
+    )
+    async with running_api(settings) as api, serving(api) as server:
+        account = await sign_in(api)
+        event = await create_published(api, account)
+        async with open_stream(server, account, event["id"]) as remaining:
+            async with open_stream(server, account, event["id"]) as leaving:
+                await receive(leaving, "heartbeat")
+                async with open_stream(server, account, event["id"]) as rejected:
+                    assert await wait_for_close(rejected) == 1013
+            await wait_until_equal(lambda: connections(api), 1)
+            async with open_stream(server, account, event["id"]) as accepted:
+                await receive(accepted, "heartbeat")
+            await receive(remaining, "heartbeat")
+
+
+async def test_client_that_keeps_sending_is_disconnected(api, server, buyer, event):
+    async with open_stream(server, buyer, event["id"]) as connection:
+        for _ in range(stream.MAX_RECEIVED_MESSAGES):
+            await connection.send("{}")
+        assert await wait_for_close(connection) == 1008
+
+
+async def test_leaving_during_the_handshake_is_not_an_error(
+    api, server, sql, buyer, event, monkeypatch
+):
+    """開賣時授權的查詢需要排隊，使用者此時重新整理很常見，不可記為系統錯誤。"""
+    checking, left = asyncio.Event(), asyncio.Event()
+    get_event = router.get_event
+
+    async def slow_get_event(*arguments):
+        checking.set()
+        await left.wait()
+        return await get_event(*arguments)
+
+    monkeypatch.setattr(router, "get_event", slow_get_event)
+    host, port = server.removeprefix("ws://").split(":")
+    _, writer = await asyncio.open_connection(host, int(port))
+    writer.write(
+        (
+            f"GET /api/v1/events/{event['id']}/seats/stream HTTP/1.1\r\nHost: {host}\r\n"
+            "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            f"Cookie: session={buyer.client.cookies['session']}\r\n\r\n"
+        ).encode()
+    )
+    await checking.wait()
+    writer.transport.abort()
+    await wait_until_equal(lambda: open_sockets(api), 0)
+    left.set()
+
+    async def logged() -> list[tuple]:
+        rows = await sql.fetch("""
+            SELECT event, payload->>'accepted' AS accepted FROM service_logs
+            WHERE event IN ('websocket_closed', 'unhandled_exception')
+        """)
+        return [tuple(row) for row in rows]
+
+    await wait_until_equal(logged, [("websocket_closed", "false")])
+
+
+async def open_sockets(api) -> int:
+    return len(server_connections(api))

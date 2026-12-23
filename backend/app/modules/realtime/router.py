@@ -9,10 +9,11 @@ from app.api.authorization import SESSION_COOKIE, CurrentUserDep, create_router,
 from app.api.dependencies import RuntimeDep
 from app.api.responses import documented_errors
 from app.api.schemas import ResourceId
+from app.api.websocket import CloseCode, accept, accept_and_close
 from app.core.errors import AppError, ErrorCode
 from app.modules.auth.service import hash_token
 from app.modules.events.service import get_event
-from app.modules.realtime.hub import SeatEventHub
+from app.modules.realtime.hub import SeatEventHub, TooManyStreamsError
 from app.modules.realtime.models import SeatLayout, SeatSnapshot
 from app.modules.realtime.seat_maps import CompressedJson, SeatMaps
 from app.modules.realtime.stream import relay
@@ -87,9 +88,13 @@ async def stream_seats(websocket: WebSocket) -> None:
     event = await get_event(runtime.db, websocket.state.user, _event_id(websocket))
     # 授權檢查已確認 cookie 存在
     token_hash = hash_token(websocket.cookies[SESSION_COOKIE])
-    async with hub.subscribe(event.id, token_hash) as subscription:
-        await websocket.accept()
-        await relay(websocket, subscription, runtime.logs)
+    try:
+        async with hub.subscribe(event.id, token_hash) as subscription:
+            await accept(websocket)
+            await relay(websocket, subscription, runtime.logs)
+    except TooManyStreamsError:
+        runtime.logs.warning("too_many_streams", connections=hub.connection_count)
+        await accept_and_close(websocket, CloseCode.TRY_AGAIN_LATER)
 
 
 def _event_id(websocket: WebSocket) -> int:

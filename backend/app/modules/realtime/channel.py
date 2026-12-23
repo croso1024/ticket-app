@@ -1,6 +1,6 @@
 """一場活動的訊息與訂閱者。只在記憶體內運作，不讀取資料庫。
 
-所有訂閱者共用同一份訊息，各自只記錄讀到哪裡，因此慢速的客戶端不會讓記憶體增加：落後太多時
+所有訂閱者共用同一份訊息，各自只記錄讀到哪裡，因此慢速的客戶端不會讓這裡的訊息增加：落後太多時
 直接跳到最新的位置，並以 `resync` 要求重新取得座位狀態（R3）。
 """
 
@@ -9,7 +9,7 @@ import json
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from app.api.websocket import CloseCode
 
@@ -43,6 +43,7 @@ class Channel:
         # 累計發布的訊息數，包含已被移除的
         self._published = 0
         self._changed = asyncio.Event()
+        self._is_delayed = False
 
     def subscribe(self, token_hash: bytes) -> "Subscription":
         subscription = Subscription(self, token_hash, self._published)
@@ -67,7 +68,21 @@ class Channel:
         self._publish(message)
 
     def publish_heartbeat(self, *, delayed: bool) -> None:
-        self._publish({"type": "heartbeat", "seq": self.position, "delayed": delayed})
+        self._is_delayed = delayed
+        self._publish(self.heartbeat())
+
+    def heartbeat(self) -> dict[str, object]:
+        """`sent_at` 讓前端得知訊息在途中等待了多久。
+
+        這裡的上限只計算應用程式內的訊息。已交給作業系統的部分無法收回，網路緩慢時可能累積十多秒，
+        而客戶端仍持續收到較舊的訊息，只有比較時間才能發現。
+        """
+        return {
+            "type": "heartbeat",
+            "seq": self.position,
+            "delayed": self._is_delayed,
+            "sent_at": datetime.now(UTC).isoformat(),
+        }
 
     def close(self, code: CloseCode) -> None:
         for subscription in self.subscriptions:
@@ -90,9 +105,13 @@ class Channel:
         self._changed = asyncio.Event()
 
     def _publish(self, message: dict[str, object]) -> None:
-        self._messages.append(json.dumps(message, separators=(",", ":")))
+        self._messages.append(encode(message))
         self._published += 1
         self.notify()
+
+
+def encode(message: dict[str, object]) -> str:
+    return json.dumps(message, separators=(",", ":"))
 
 
 class Subscription:

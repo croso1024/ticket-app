@@ -11,7 +11,7 @@ import uvicorn
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
-from app.api.__main__ import SERVER_OPTIONS
+from app.api.__main__ import SERVER_OPTIONS, create_listener
 from app.modules.realtime.hub import SeatEventHub
 from tests.support.accounts import Account
 from tests.support.api import RunningApi
@@ -20,14 +20,14 @@ from tests.support.api import RunningApi
 @asynccontextmanager
 async def serving(api: RunningApi) -> AsyncIterator[str]:
     """讓已啟動的 API 接受真正的連線，使用正式的伺服器設定。回傳 `ws://主機:port`。"""
-    config = uvicorn.Config(api.app, host="127.0.0.1", port=0, lifespan="off", **SERVER_OPTIONS)
-    server = uvicorn.Server(config)
+    server = uvicorn.Server(uvicorn.Config(api.app, lifespan="off", **SERVER_OPTIONS))
     api.app.state.test_server = server
-    task = asyncio.create_task(server.serve())
+    listener = create_listener("127.0.0.1", 0)
+    port = listener.getsockname()[1]
+    task = asyncio.create_task(server.serve(sockets=[listener]))
     async with asyncio.timeout(10):
         while not server.started:  # noqa: ASYNC110 - 沒有可等待的事件
             await asyncio.sleep(0.01)
-    port = server.servers[0].sockets[0].getsockname()[1]
     try:
         yield f"ws://127.0.0.1:{port}"
     finally:

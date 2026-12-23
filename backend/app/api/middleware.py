@@ -10,6 +10,7 @@ from contextlib import suppress
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocketDisconnect
 
 from app.api.responses import error_response
 from app.api.websocket import CloseCode
@@ -71,14 +72,19 @@ class RequestContextMiddleware:
 
         async def observe_send(message: Message) -> None:
             nonlocal is_accepted, close_code
+            await send(message)
+            # 客戶端已離開時，送出會失敗，因此成功後才記錄
             if message["type"] == "websocket.accept":
                 is_accepted = True
             elif message["type"] == "websocket.close" and close_code is None:
                 close_code = message.get("code")
-            await send(message)
 
         try:
             await self._app(scope, observe_receive, observe_send)
+        except WebSocketDisconnect as disconnected:
+            # 客戶端隨時可能離開，包含握手期間。不是系統錯誤
+            if close_code is None:
+                close_code = disconnected.code
         except Exception as error:
             self._log_unhandled(logs, error)
             # 對方可能已經離開。前端收到此代碼會自動重連

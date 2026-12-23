@@ -12,11 +12,13 @@ from typing import Any
 
 from sqlalchemy import Row, text
 
-from app.core.database import Database
+from app.core.database import Database, query_deadline
 from app.modules.realtime.shared_reads import SharedReads
 
 # 10,000 個座位的配置壓縮後約 30KB
 MAX_CACHED_LAYOUTS = 32
+# 所有觀看者共用同一次讀取，因此不可一直等待
+READ_TIMEOUT_SECONDS = 5.0
 
 _SELECT_LAYOUT = text("""
     SELECT event_zones.zone_code, seats.row_label,
@@ -82,13 +84,13 @@ class SeatMaps:
         return await self._status_reads.get(event_id)
 
     async def _read_layout(self, event_id: int) -> CompressedJson:
-        async with self._db.autocommit() as connection:
+        async with query_deadline(READ_TIMEOUT_SECONDS), self._db.autocommit() as connection:
             rows = (await connection.execute(_SELECT_LAYOUT, {"event_id": event_id})).all()
         # 座位很多時需要數十毫秒，期間不可擋住其他請求
         return await asyncio.to_thread(lambda: _compress(_build_layout(event_id, rows), level=6))
 
     async def _read_status(self, event_id: int) -> CompressedJson:
-        async with self._db.autocommit() as connection:
+        async with query_deadline(READ_TIMEOUT_SECONDS), self._db.autocommit() as connection:
             content = await connection.scalar(text(SELECT_STATUS), {"event_id": event_id})
         # 每次都重新產生，因此使用最快的壓縮：475KB 縮為約 50KB，不到 1 ms
         return await asyncio.to_thread(_compress, content, level=1)

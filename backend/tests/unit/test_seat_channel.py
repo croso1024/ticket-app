@@ -50,7 +50,9 @@ async def test_subscription_receives_only_later_messages(channel):
     channel.publish_events([seat_event(101)])
     subscription = channel.subscribe(b"token")
     channel.publish_heartbeat(delayed=False)
-    assert await read(subscription) == {"type": "heartbeat", "seq": 101, "delayed": False}
+    message = await read(subscription)
+    assert datetime.fromisoformat(message.pop("sent_at")).tzinfo is not None
+    assert message == {"type": "heartbeat", "seq": 101, "delayed": False}
 
 
 async def test_waiting_subscriptions_are_woken_up(channel):

@@ -3,13 +3,12 @@
 每個副本各自讀取資料庫，不需要互相通知。順序由資料庫中的序號決定，因此連線到哪個副本結果都相同。
 """
 
-import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from app.api.websocket import CloseCode
 from app.core.config import ApiSettings
-from app.core.database import Database
+from app.core.database import Database, query_deadline
 from app.modules.auth.service import find_valid_token_hashes
 from app.modules.realtime.channel import Channel, Subscription
 from app.modules.realtime.source import READ_LIMIT, SeatEventSource
@@ -18,6 +17,10 @@ from app.worker.runner import WorkerTask
 
 # 資料庫沒有回應時，不可讓其他工作一直等待唯一的一條連線
 QUERY_TIMEOUT_SECONDS = 2.0
+
+
+class TooManyStreamsError(Exception):
+    """這個 API 副本的即時連線已達上限。"""
 
 
 class SeatEventHub:
@@ -50,13 +53,16 @@ class SeatEventHub:
 
     @asynccontextmanager
     async def subscribe(self, event_id: int, token_hash: bytes) -> AsyncIterator[Subscription]:
-        """進入區塊後的所有事件都會收到。
+        """進入區塊後的所有事件都會收到。連線數已達上限時丟出 TooManyStreamsError。
 
         必須在接受連線之前訂閱：客戶端於連線建立後取得座位狀態，因此狀態的序號一定不小於訂閱時
         的位置，兩者之間沒有空隙。
         """
+        if self.connection_count >= self._settings.stream_max_connections:
+            raise TooManyStreamsError
         if event_id not in self._channels:
-            position = await self._source.latest_seq(event_id)
+            async with query_deadline(QUERY_TIMEOUT_SECONDS):
+                position = await self._source.latest_seq(event_id)
             # 等待期間可能已由其他連線建立
             if event_id not in self._channels:
                 self._channels[event_id] = Channel(
@@ -77,7 +83,7 @@ class SeatEventHub:
         if not positions:
             return False
         try:
-            async with asyncio.timeout(QUERY_TIMEOUT_SECONDS):
+            async with query_deadline(QUERY_TIMEOUT_SECONDS):
                 new_events = await self._source.read_new_events(positions)
         except Exception:
             self._is_push_failing = True
@@ -95,7 +101,7 @@ class SeatEventHub:
         if not channels:
             return False
         try:
-            async with asyncio.timeout(QUERY_TIMEOUT_SECONDS):
+            async with query_deadline(QUERY_TIMEOUT_SECONDS):
                 delayed = await self._source.find_delayed(
                     [channel.event_id for channel in channels],
                     threshold_seconds=self._settings.seat_delay_threshold_seconds,
@@ -124,7 +130,7 @@ class SeatEventHub:
         if not subscriptions:
             return False
         token_hashes = {subscription.token_hash for subscription in subscriptions}
-        async with asyncio.timeout(QUERY_TIMEOUT_SECONDS):
+        async with query_deadline(QUERY_TIMEOUT_SECONDS):
             valid = await find_valid_token_hashes(self._db, token_hashes)
         for subscription in subscriptions:
             if subscription.token_hash not in valid:

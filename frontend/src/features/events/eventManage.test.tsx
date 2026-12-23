@@ -740,6 +740,32 @@ test.each([
   await waitFor(() => expect(button(name)).toHaveFocus())
 })
 
+test('刪除進行中就返回列表時，刪除成功後列表不再顯示該活動', async () => {
+  const { mock } = startDraft()
+  let release = () => {}
+  const isReleased = new Promise<void>((done) => (release = done))
+  server.use(
+    http.delete(api('/events/2'), async () => {
+      await isReleased
+      mock.deleteEvent(OWNER, 2)
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  const { user, router, queryClient } = renderApp('/events?mine=true')
+  await user.click(await screen.findByRole('link', { name: /新年爵士夜/ }))
+  await screen.findByText('管理活動，活動編號 2')
+  const { confirm } = await openDialog(user, '刪除活動')
+  await confirm()
+  await act(() => router.navigate(-1))
+  // 列表在刪除完成之前就已重新取得
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  expect(screen.getByRole('link', { name: /新年爵士夜/ })).toBeInTheDocument()
+  release()
+  await waitFor(() =>
+    expect(screen.queryByRole('link', { name: /新年爵士夜/ })).not.toBeInTheDocument(),
+  )
+})
+
 test('已有訂單時無法刪除，只能關閉視窗', async () => {
   const { mock } = startDraft('user', {
     status: 'published',

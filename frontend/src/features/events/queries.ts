@@ -136,6 +136,7 @@ export function usePublishEvent(id: number) {
 
 /** 成功後必須離開頁面，並以 `forgetEvent` 清除快取。 */
 export function useDeleteEvent(id: number) {
+  const queryClient = useQueryClient()
   const remove = async () => {
     try {
       await deleteEvent(id)
@@ -144,7 +145,10 @@ export function useDeleteEvent(id: number) {
       if (!hasCode(error, 'not_found')) throw error
     }
   }
-  return useManageAction(id, remove, { onSuccess: () => Promise.resolve() })
+  return useManageAction(id, remove, {
+    // 刪除進行中就離開時不會執行 `forgetEvent`，此時可能已經顯示列表
+    onSuccess: async () => void queryClient.invalidateQueries({ queryKey: EVENT_LISTS }),
+  })
 }
 
 /** 清除已刪除的活動。必須在離開使用這些資料的頁面之後呼叫，否則會立即重新查詢。 */

@@ -58,7 +58,10 @@ SELECT_SECONDS = """
 
 class MetricsReader:
     def __init__(self, db: Database, settings: ApiSettings) -> None:
-        """`db` 為監控專用的連線，滿載時仍可查看。"""
+        """`db` 為監控專用的連線，查詢不與搶票爭用連線。
+
+        登入的檢查仍使用共用的連線池，因此連線池占滿時端點會回覆 503，但指標與告警照常寫入。
+        """
         self._db = db
         self._thresholds = MetricThresholds(
             error_rate=settings.alert_error_rate_percent / 100,

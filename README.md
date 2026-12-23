@@ -97,9 +97,13 @@ curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events/1/ex
 # 以回傳的 job 編號查詢進度，status 為 succeeded 後下載
 curl -s -b /tmp/cookies.txt $API/events/1/exports/1
 curl -s -b /tmp/cookies.txt $API/events/1/exports/1/file -o report.xlsx
+
+# 刪除，執行中也可以
+curl -s -b /tmp/cookies.txt -X DELETE $API/events/1/exports/1
 ```
 
 - 包含摘要、區域彙總與訂單明細三個工作表。只有活動的建立者、Admin 與 Viewer 可以匯出，檔案保留 24 小時。
+- 每人最多 3 個未完成的匯出，所有活動合計；超過時須等待完成，或刪除其中一個（`DESIGN.md` P13、P14）。
 - 三個工作表的數字互相吻合，但匯出途中有訂單改變時，不代表單一時間點（`DESIGN.md` P8）。
 
 ## 操作介面
@@ -160,8 +164,9 @@ docker compose exec api python -m app.tools.consistency
 - Swagger UI 的網頁資源由 CDN 載入，無法連上網路時看不到畫面，但不影響 API。
 - 沒有限制登入的嘗試次數。
 - 匯入失敗的原因不在檔案內時（例如事後才補上缺少的區域），相同的檔案無法以相同模式重新匯入，須改用另一種模式或修改檔案（`DESIGN.md` I4）。
-- 依序重複匯出報表沒有次數上限，每個檔案在資料庫保留約 25 小時；同一人也可用不同時區一次排入大量匯出，讓其他人等待（`DESIGN.md` P6）。
-- 批次 worker 被暫停而非終止時，進行中的匯入會停住，活動也無法發布，直到 worker 恢復或重新啟動。
+- 完成後再匯出報表沒有次數上限，每個檔案在資料庫保留約 25 小時，除非自行刪除（`DESIGN.md` P6）。
+- 批次 worker 被暫停而非終止時，進行中的匯入會停住，活動也無法發布，直到 worker 恢復或重新啟動。匯出也會停住，刪除只能釋出名額，無法讓 worker 恢復。
+- 失去某活動的報表權限後，無法刪除自己在該活動未完成的匯出，須等它結束才會釋出名額（`DESIGN.md` P14）。
 - 操作介面只有桌面版。結果不明的下單（例如逾時）只在同一個頁面內沿用 idempotency key，離開後不保留（`DESIGN.md` U5）。
 
 ## 相關文件

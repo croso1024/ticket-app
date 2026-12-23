@@ -35,7 +35,8 @@
 | 付款 | 同時最多一筆處理中的付款，重送會得到 `payment_in_progress`。請求逾時後，前端先重新取得訂單，再決定是否重送 |
 | 取消、發布、提前結束售票 | 已完成時回覆 200，不重複處理 |
 | 匯入 | 以檔案內容判斷，回傳既有的 job |
-| 匯出 | 尚未完成時回傳既有的 job，已完成時另外建立一筆（P6） |
+| 匯出 | 尚未完成時回傳既有的 job，即使已達數量上限；已完成時另外建立一筆（P6、P13） |
+| 刪除匯出 | 回覆 `not_found`，前端視為已刪除（P14）。連線中斷時 Nginx 可能重送 `DELETE`，因此第一次操作也可能得到此結果 |
 | 建立活動 | 會多建立一筆，不影響正確性 |
 
 ### 活動的 version
@@ -171,7 +172,7 @@
 | `GET /events/{event_id}/exports/{export_id}/file` | 下載 Excel | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | `job_not_ready`、`export_expired` | P1、P5 |
 | `DELETE /events/{event_id}/exports/{export_id}` | 刪除匯出，包含執行中的 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 204 | | P14 |
 
-- 查詢與下載時重新檢查報表權限，不只比對 job 建立者。例如 Viewer 匯出後被改為 User，就不能再下載他人活動的報表。
+- 查詢、下載與刪除時重新檢查報表權限，不只比對 job 建立者。例如 Viewer 匯出後被改為 User，就不能再下載或刪除他人活動的報表。
 - 不是自己建立的 job 回覆 `not_found`。`export_id` 同樣必須屬於路徑中的活動。
 
 ### 監控
@@ -420,7 +421,11 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 
 `timezone` 為 IANA 時區名稱，預設 `Asia/Taipei`（P4），無法辨識時回覆 `validation_failed`。
 
-自己對同一活動與時區已有未完成的 job 時，回覆 200 與該 job（P6）；新 job 為 202。兩者內容格式相同。
+依序判斷（P6、P13）：
+
+1. 自己對同一活動與時區已有未完成的 job：回覆 200 與該 job，即使已達上限。
+2. 自己未完成的 job 已有 3 個，所有活動合計：`too_many_exports`。
+3. 其他情況：建立新 job，狀態碼 202。內容格式與 200 相同。
 
 ```json
 {
@@ -442,6 +447,8 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - `processed_rows` 等於 `total_rows` 後，仍需數秒壓縮與保存檔案，`status` 為 `succeeded` 才可下載。
 - `failure_reason` 為 `internal_error`（系統錯誤，可重新匯出，P7），未失敗時為 `null`。
 - `expires_at` 為完成後 24 小時（P5），完成前為 `null`。過期後 job 仍可查詢，下載則回覆 `export_expired`。
+- 刪除成功為 204，沒有內容。任何狀態都可刪除，之後無法再查詢與下載，並立即釋出名額（P14）。
+- 下載途中 job 被刪除時，連線會中斷，收到的內容少於 `Content-Length`。
 - 下載時的 `Content-Type` 為 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`，並以 `Content-Disposition` 提供檔名。
 
 報表的三個工作表：
@@ -526,8 +533,9 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 410 | `export_expired` | 報表已超過保留時間（P5） |
 | 422 | `payment_amount_mismatch` | 金流回呼的金額與付款紀錄不同 |
 | 429 | `too_many_uploads` | 同時上傳的檔案過多，稍後以相同的檔案重試即可（I21） |
+| 429 | `too_many_exports` | 自己未完成的匯出已達上限，須等待完成或刪除其中一個（P13） |
 
-設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`，實作前端時沿用相同樣式。
+設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`、`too_many_exports`，實作前端時沿用相同樣式。
 
 ### 補充的 details
 
@@ -538,6 +546,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | `import_in_progress` | `{ "import_id": 88 }`，供前端連結到進度 |
 | `file_too_large` | `{ "max_bytes": 20971520 }`；由 Nginx 產生時不提供 |
 | `job_not_ready` | `{ "status": "running" }` |
+| `too_many_exports` | `{ "limit": 3 }` |
 | `seats_unavailable` | `{ "seat_ids": [502] }`；系統配位時不提供 |
 | `sale_not_open` | `{ "reason": "ended" }` |
 | `purchase_limit_exceeded` | `{ "limit": 4, "remaining": 1 }` |

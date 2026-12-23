@@ -734,10 +734,10 @@ curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events/1/ex
 curl -s -b /tmp/cookies.txt $API/events/1/exports/1
 ```
 
-`status` 為 `succeeded` 後下載，否則會得到 `job_not_ready`，而 `report.xlsx` 的內容會是錯誤訊息：
+`status` 為 `succeeded` 後下載，否則會得到 `job_not_ready`，而 `/tmp/report.xlsx` 的內容會是錯誤訊息：
 
 ```bash
-curl -s -b /tmp/cookies.txt $API/events/1/exports/1/file -o report.xlsx
+curl -s -b /tmp/cookies.txt $API/events/1/exports/1/file -o /tmp/report.xlsx
 ```
 
 不再需要時刪除，執行中也可以：

@@ -120,6 +120,7 @@ docker compose exec api python -m app.tools.seats generate --event-id 1 --zone A
 docker compose -f compose.test.yaml run --build --rm tests
 ```
 
+- 所需時間：12 CPU 的 Mac 約 4 分鐘，4 CPU 的 Linux 約 6～8 分鐘。
 - 整合測試使用與正式環境相同的 PostgreSQL 18，並啟動一整組服務，驗證 Gateway、兩個 API 副本與金流服務。
 - 使用獨立的 Compose 專案與資料庫，不影響開發用的資料，也不占用主機的 port。
 - 測試結束後服務仍會保留，方便下次執行。清除方式為 `docker compose -f compose.test.yaml down`。

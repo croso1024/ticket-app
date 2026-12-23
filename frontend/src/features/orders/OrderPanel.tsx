@@ -1,5 +1,5 @@
 import { Button } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { hasCode } from '@/api/errors'
@@ -23,11 +23,18 @@ const ICONS = {
   back: 'M9.5 7L6 10.5 9.5 14M6 10.5h7.5a3.5 3.5 0 010 7H11',
 }
 
+/** 原本的元件已被移除時，focus 會回到 `body`，鍵盤的使用者必須從頭開始。仍在其他元件上時不移動。 */
+function focusIfLost(element: HTMLElement | null) {
+  if (document.activeElement === document.body) element?.focus({ preventScroll: true })
+}
+
 export function OrderPanel({ order, offset }: { order: Order; offset: number }) {
   const user = useUser()
   const payment = useStartPayment(order.id)
   const refreshOrder = useRefreshOrder(order.id)
   const [isAsking, setIsAsking] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const askButton = useRef<HTMLButtonElement>(null)
   const scene = useServerClock(offset, (now) => orderScene(order, now))
 
   // 只有 Admin 能看到他人的訂單
@@ -44,6 +51,15 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
 
   // 不可取消時結束確認，否則付款結果出來後會自動出現退款的確認
   if (!isOwn && isAsking && question === null) setIsAsking(false)
+
+  const canAsk = question !== null
+  const isConfirming = canAsk && isAsking
+  const hasAsked = useRef(false)
+  // 取消確認與原本的按鈕互相取代，取消成功後按鈕也會消失，此時改為標題
+  useEffect(() => {
+    if (isConfirming) hasAsked.current = true
+    else if (hasAsked.current) focusIfLost(askButton.current ?? heading.current)
+  }, [isConfirming, canAsk])
 
   const ask = () => {
     setIsAsking(true)
@@ -65,7 +81,9 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
             strokeLinejoin="round"
           />
         </svg>
-        <h2>{view.title}</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          {view.title}
+        </h2>
       </div>
       {view.isTimed && <HoldTimer order={order} offset={offset} />}
       {view.amountLabel && (
@@ -77,7 +95,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
       <p className={styles.body}>{view.body}</p>
       <ActionError action={payment.error ? payment : cancellation} order={order} isOwn={isOwn} />
       <div className={styles.actions}>
-        {question && isAsking ? (
+        {isConfirming ? (
           <CancelConfirmation
             // 確認的內容改變時，重新延遲後才可按下
             key={question}
@@ -106,7 +124,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
               </Button>
             )}
             {question && (
-              <Button size="large" disabled={isBusy} onClick={ask}>
+              <Button ref={askButton} size="large" disabled={isBusy} onClick={ask}>
                 {isOwn ? cancelText : `代為${cancelText}`}
               </Button>
             )}
@@ -143,6 +161,9 @@ interface CancelConfirmationProps {
  */
 function CancelConfirmation({ question, isPending, onConfirm, onDismiss }: CancelConfirmationProps) {
   const [isReady, setIsReady] = useState(false)
+  const dismissButton = useRef<HTMLButtonElement>(null)
+  // 「確定取消」此時還不能按下，也不應成為預設的選擇
+  useEffect(() => focusIfLost(dismissButton.current), [])
   useEffect(() => {
     const timer = setTimeout(() => setIsReady(true), CONFIRM_DELAY_MS)
     return () => clearTimeout(timer)
@@ -154,7 +175,7 @@ function CancelConfirmation({ question, isPending, onConfirm, onDismiss }: Cance
         <Button type="primary" danger disabled={!isReady} loading={isPending} onClick={onConfirm}>
           確定取消
         </Button>
-        <Button disabled={isPending} onClick={onDismiss}>
+        <Button ref={dismissButton} disabled={isPending} onClick={onDismiss}>
           保留訂單
         </Button>
       </div>

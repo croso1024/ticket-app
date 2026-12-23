@@ -552,6 +552,38 @@ test('代為取消未付款的訂單，須再次確認，可選擇保留', async
   expect(mock.getOrder(buyer, order.id).status).toBe('cancelled')
 })
 
+test.each([
+  ['admin', '代為取消'],
+  ['user', '取消訂單'],
+] as const)('%s 以鍵盤操作「%s」的確認時，focus 不會遺失', async (role, name) => {
+  const { mock } = startTicketing(role)
+  const { user } = renderApp(`/orders/${placeOrder(mock).id}`)
+  const ask = async () => {
+    screen.getByRole('button', { name }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: '保留訂單' })).toHaveFocus()
+  }
+  await screen.findByRole('button', { name })
+  await ask()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('button', { name })).toHaveFocus()
+
+  // 沒有送達時可再試一次
+  server.use(http.post(api('/orders/:id/cancel'), () => HttpResponse.error(), { once: true }))
+  await ask()
+  await waitFor(() => expect(screen.getByRole('button', { name: '確定取消' })).toBeEnabled())
+  await user.tab({ shift: true })
+  await user.keyboard('{Enter}')
+  await screen.findByText('無法連線到系統')
+  await waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus())
+
+  await ask()
+  await waitFor(() => expect(screen.getByRole('button', { name: '確定取消' })).toBeEnabled())
+  await user.tab({ shift: true })
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(screen.getByRole('heading', { name: '訂單已取消' })).toHaveFocus())
+})
+
 test('售票結束後仍可代為取消已付款的訂單，返回後保留篩選並更新列表', async () => {
   const { mock } = startTicketing('admin')
   const order = placeOrder(mock)

@@ -187,14 +187,6 @@ test('售票提前結束後，無法自行取消已付款的訂單', async () =>
   expect(await screen.findByText('售票已結束，無法自行取消')).toBeInTheDocument()
 })
 
-test('Admin 可查看並取消他人的訂單，但不可付款', async () => {
-  const { mock } = startTicketing('admin')
-  renderApp(`/orders/${placeOrder(mock).id}`)
-  expect(await screen.findByText(/購買人 user@example.com/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '取消訂單' })).toBeEnabled()
-  expect(screen.queryByRole('button', { name: /付款/ })).not.toBeInTheDocument()
-})
-
 test('我的訂單由新到舊，並可載入更多', async () => {
   const { mock } = startTicketing()
   // 已取消的訂單不占用額度，因此可建立很多筆

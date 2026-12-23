@@ -1,8 +1,10 @@
 import { App, Button } from 'antd'
-import { NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useMatch } from 'react-router'
 
 import { canBuy, isAdmin, useLogOut, useUser } from '@/features/auth/session'
+import { useLoadedOrder } from '@/features/orders/queries'
 import { describeError } from '@/shared/errors/messages'
+import { parseId } from '@/shared/useIdParam'
 
 import styles from './Layout.module.css'
 
@@ -18,9 +20,10 @@ export function Layout() {
         <nav className={styles.nav}>
           {isAdmin(user) && <NavLink to="/admin/monitor">監控</NavLink>}
           <NavLink to="/events">活動</NavLink>
-          {canBuy(user) && <NavLink to="/orders">我的訂單</NavLink>}
+          {canBuy(user) && !isAdmin(user) && <NavLink to="/orders">我的訂單</NavLink>}
           {isAdmin(user) && (
             <>
+              <AdminOrderLinks />
               <NavLink to="/admin/users">使用者</NavLink>
               <NavLink to="/admin/logs">日誌查詢</NavLink>
             </>
@@ -41,6 +44,27 @@ export function Layout() {
         </Button>
       </header>
       <Outlet />
+    </>
+  )
+}
+
+/** 單一訂單的網址相同，因此由購買人決定屬於哪一個頁面。取得訂單之前都不反白。 */
+function AdminOrderLinks() {
+  const user = useUser()
+  const isAdminList = useMatch('/admin/orders') !== null
+  const isMyList = useMatch('/orders') !== null
+  const orderId = useMatch('/orders/:orderId')?.params.orderId
+  const order = useLoadedOrder(parseId(orderId ?? ''))
+  const isOwn = order?.user.id === user.id
+  const current = (isCurrent: boolean) => (isCurrent ? 'page' : undefined)
+  return (
+    <>
+      <Link to="/orders" aria-current={current(isMyList || isOwn)}>
+        我的訂單
+      </Link>
+      <Link to="/admin/orders" aria-current={current(isAdminList || (order !== undefined && !isOwn))}>
+        訂單管理
+      </Link>
     </>
   )
 }

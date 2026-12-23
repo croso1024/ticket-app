@@ -141,6 +141,9 @@ export class TicketingMock {
     if (status !== 'ended') {
       event.sale_ends_at = iso(Date.now())
       event.version += 1
+      for (const order of this.orders) {
+        if (order.event.id === id) order.event.sale_ends_at = event.sale_ends_at
+      }
     }
     return this.eventContent(event)
   }
@@ -213,11 +216,16 @@ export class TicketingMock {
   }
 
   listOrders(user: User, eventId: number | null, statuses: string[]): OrderContent[] {
+    return this.listAllOrders(user.id, eventId, statuses)
+  }
+
+  /** `userId` 為 `null` 時不限使用者。角色由 handlers 檢查。 */
+  listAllOrders(userId: number | null, eventId: number | null, statuses: string[]): OrderContent[] {
     this.releaseExpired()
     return this.orders
       .filter(
         (order) =>
-          order.user.id === user.id &&
+          (userId === null || order.user.id === userId) &&
           (eventId === null || order.event.id === eventId) &&
           (statuses.length === 0 || statuses.includes(order.status)),
       )

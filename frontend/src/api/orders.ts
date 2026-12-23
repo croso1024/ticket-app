@@ -19,6 +19,23 @@ export const listOrders = ({ eventId, statuses, cursor }: OrderFilter, signal?: 
     signal,
   })
 
+export interface AllOrdersFilter {
+  eventId?: number
+  userId?: number
+  statuses?: readonly OrderStatus[]
+}
+
+/** 所有人的訂單，只開放 Admin。 */
+export const listAllOrders = (
+  { eventId, userId, statuses }: AllOrdersFilter,
+  cursor?: string,
+  signal?: AbortSignal,
+) =>
+  request<Page<OrderContent>>('GET', '/admin/orders', {
+    query: { event_id: eventId, user_id: userId, status: statuses, cursor },
+    signal,
+  })
+
 export const getOrder = (id: number, signal?: AbortSignal) =>
   request<Order>('GET', `/orders/${id}`, { signal })
 

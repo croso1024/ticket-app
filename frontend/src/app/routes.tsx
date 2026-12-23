@@ -4,6 +4,7 @@ import { Navigate, type RouteObject } from 'react-router'
 import { ApiError } from '@/api/errors'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
+import { AdminOrdersPage } from '@/features/admin/AdminOrdersPage'
 import { LogsPage } from '@/features/admin/LogsPage'
 import { UsersPage } from '@/features/admin/UsersPage'
 import { RequireAdmin } from '@/features/auth/RequireAdmin'
@@ -59,6 +60,7 @@ export const routes: RouteObject[] = [
                       </Suspense>
                     ),
                   },
+                  { path: '/admin/orders', element: <AdminOrdersPage /> },
                   { path: '/admin/users', element: <UsersPage /> },
                   { path: '/admin/logs', element: <LogsPage /> },
                 ],

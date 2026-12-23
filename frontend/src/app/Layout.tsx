@@ -19,6 +19,12 @@ export function Layout() {
           {isAdmin(user) && <NavLink to="/admin/monitor">監控</NavLink>}
           <NavLink to="/events">活動</NavLink>
           {canBuy(user) && <NavLink to="/orders">我的訂單</NavLink>}
+          {isAdmin(user) && (
+            <>
+              <NavLink to="/admin/users">使用者</NavLink>
+              <NavLink to="/admin/logs">日誌查詢</NavLink>
+            </>
+          )}
         </nav>
         <span className={styles.user}>{user.email}</span>
         <Button

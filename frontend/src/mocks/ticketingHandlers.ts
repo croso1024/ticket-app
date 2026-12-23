@@ -3,10 +3,8 @@ import { http, HttpResponse, type JsonBodyType, type RequestHandler } from 'msw'
 import type { OrderRequest } from '@/api/orders'
 import type { User } from '@/api/types'
 
-import { api, errorResponse } from './http'
+import { api, errorResponse, pageOf, type CurrentUser } from './http'
 import { Rejection, type TicketingMock } from './ticketing'
-
-type CurrentUser = () => User | null | Promise<User | null>
 
 /** 執行一個需要登入的操作，並將拒絕轉為錯誤回應。 */
 async function respond(
@@ -27,16 +25,8 @@ async function respond(
 
 const serverTime = () => new Date().toISOString()
 
-/** 真正的 cursor 內容不公開；此處只以位置表示，不模擬翻頁期間新增資料的情況。 */
-function page(items: object[], query: URLSearchParams): JsonBodyType {
-  const start = Number(query.get('cursor') ?? 0)
-  const end = start + Number(query.get('limit') ?? 20)
-  return {
-    items: items.slice(start, end),
-    next_cursor: end < items.length ? String(end) : null,
-    server_time: serverTime(),
-  } as unknown as JsonBodyType
-}
+const page = (items: object[], query: URLSearchParams) =>
+  ({ ...pageOf(items, query), server_time: serverTime() }) as unknown as JsonBodyType
 
 const idOf = (params: Record<string, string | readonly string[] | undefined>) => Number(params.id)
 

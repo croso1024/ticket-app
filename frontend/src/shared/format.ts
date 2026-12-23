@@ -31,6 +31,10 @@ export function formatPeriod(start: string, end: string): string {
 export const formatDateTimeSeconds = (time: string) =>
   `${formatDateTime(time)}:${pad(new Date(time).getSeconds())}`
 
+/** 精確到毫秒，用於日誌。 */
+export const formatLogTime = (time: string) =>
+  `${formatDateTimeSeconds(time)}.${String(new Date(time).getMilliseconds()).padStart(3, '0')}`
+
 /** 倒數，例如 `04:12`、`01:04:36`、`3 天 01:04:36`。 */
 export function formatDuration(totalSeconds: number): string {
   const days = Math.floor(totalSeconds / 86_400)

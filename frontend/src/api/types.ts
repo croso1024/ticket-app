@@ -139,3 +139,22 @@ export interface Alert {
   last_triggered_at: string
   resolved_at: string | null
 }
+
+export interface ManagedUser extends User {
+  is_active: boolean
+  created_at: string
+}
+
+export interface LogEntry {
+  /** 寫入日誌的服務的本機時間。 */
+  logged_at: string
+  service: string
+  instance_id: string
+  request_id: string | null
+  /** 引發此請求的另一個請求，例如金流回呼的付款請求。 */
+  parent_request_id: string | null
+  level: 'debug' | 'info' | 'warning' | 'error'
+  event: string
+  /** 欄位依 `event` 而異。 */
+  payload: Record<string, unknown>
+}

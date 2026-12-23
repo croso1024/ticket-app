@@ -1,8 +1,8 @@
-import { http, HttpResponse, type JsonBodyType, type RequestHandler } from 'msw'
+import { http, type RequestHandler } from 'msw'
 
-import type { Alert, MetricList, MetricPoint, User } from '@/api/types'
+import type { Alert, MetricList, MetricPoint } from '@/api/types'
 
-import { api, errorResponse } from './http'
+import { api, pageOf, respondToAdmin, type CurrentUser } from './http'
 
 type Scene = 'normal' | 'alert' | 'stale' | 'empty'
 
@@ -28,31 +28,24 @@ export class MonitoringMock {
   readonly handlers: RequestHandler[]
   private readonly startedAt = Date.now()
 
-  constructor(currentUser: () => User | null | Promise<User | null>) {
-    const respond = async (read: () => object) => {
-      const user = await currentUser()
-      if (user === null) return errorResponse(401, 'unauthenticated')
-      if (user.role !== 'admin') return errorResponse(403, 'forbidden')
-      return HttpResponse.json(read() as JsonBodyType)
-    }
+  constructor(currentUser: CurrentUser) {
     this.handlers = [
       http.get(api('/admin/metrics'), ({ request }) => {
         const seconds = Number(new URL(request.url).searchParams.get('window_seconds') ?? 300)
-        return respond(() => this.listMetrics(seconds))
+        return respondToAdmin(currentUser, () => this.listMetrics(seconds))
       }),
       http.get(api('/admin/alerts'), ({ request }) => {
         const query = new URL(request.url).searchParams
         const status = query.get('status')
-        const limit = Number(query.get('limit') ?? 20)
-        return respond(() => {
-          const alerts = (this.alerts ?? this.sceneAlerts()).filter(
-            ({ resolved_at }) => status === null || (resolved_at === null) === (status === 'active'),
-          )
-          return {
-            items: alerts.slice(0, limit),
-            next_cursor: alerts.length > limit ? String(limit) : null,
-          }
-        })
+        return respondToAdmin(currentUser, () =>
+          pageOf(
+            (this.alerts ?? this.sceneAlerts()).filter(
+              ({ resolved_at }) =>
+                status === null || (resolved_at === null) === (status === 'active'),
+            ),
+            query,
+          ),
+        )
       }),
     ]
   }

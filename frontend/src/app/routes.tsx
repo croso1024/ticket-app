@@ -4,6 +4,8 @@ import { Navigate, type RouteObject } from 'react-router'
 import { ApiError } from '@/api/errors'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
+import { LogsPage } from '@/features/admin/LogsPage'
+import { UsersPage } from '@/features/admin/UsersPage'
 import { RequireAdmin } from '@/features/auth/RequireAdmin'
 import { RequireBuyer } from '@/features/auth/RequireBuyer'
 import { RequireLogin } from '@/features/auth/RequireLogin'
@@ -55,6 +57,8 @@ export const routes: RouteObject[] = [
                       </Suspense>
                     ),
                   },
+                  { path: '/admin/users', element: <UsersPage /> },
+                  { path: '/admin/logs', element: <LogsPage /> },
                 ],
               },
               { path: '*', element: <PageError error={new ApiError('not_found')} /> },

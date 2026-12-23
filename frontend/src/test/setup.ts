@@ -27,6 +27,10 @@ if (typeof window !== 'undefined') {
     disconnect() {}
   }
 
+  // jsdom 不支援虛擬元素的樣式。Ant Design 的表格以此計算捲軸寬度，會印出大量警告
+  const { getComputedStyle } = window
+  window.getComputedStyle = (element) => getComputedStyle(element)
+
   // jsdom 沒有 Canvas，因此測試不包含繪製的結果
   HTMLCanvasElement.prototype.getContext = () => null
 }

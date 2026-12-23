@@ -1,0 +1,42 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.filters > * {
+  flex: 1 1 160px;
+}
+
+.filters > :first-child {
+  flex-grow: 3;
+}
+
+.breakable {
+  overflow-wrap: anywhere;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hint {
+  margin-left: 8px;
+}
+
+.error {
+  color: #c4210f;
+}
+
+.payload {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.time {
+  white-space: nowrap;
+}

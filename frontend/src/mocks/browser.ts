@@ -3,6 +3,7 @@ import { setupWorker } from 'msw/browser'
 
 import type { User } from '@/api/types'
 
+import { AdminMock } from './admin'
 import { MonitoringMock } from './monitoring'
 import { SeatStreamMock } from './seatHandlers'
 import { regularZone, TicketingMock } from './ticketing'
@@ -78,6 +79,7 @@ const DOMAINS: Record<string, () => AnyHandler[]> = {
     Object.assign(window, { mockSeats: stream, mockTicketing: mock })
     return stream.handlers
   },
+  admin: () => new AdminMock(currentUser).handlers,
   monitoring: () => {
     const monitoring = new MonitoringMock(currentUser)
     monitoring.scene = 'alert'

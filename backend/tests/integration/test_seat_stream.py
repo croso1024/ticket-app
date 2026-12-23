@@ -332,6 +332,17 @@ async def test_unexpected_error_closes_the_connection_and_is_logged(
     await wait_until_equal(logged, 1)
 
 
+async def test_messages_from_clients_are_ignored_and_limited(api, server, buyer, event):
+    """客戶端不需傳送任何內容。過大的訊息會中斷連線，不可讓伺服器持續接收。"""
+    async with open_stream(server, buyer, event["id"]) as connection:
+        for content in ("{}", "x" * 4000, b"\x00"):
+            await connection.send(content)
+        await receive(connection, "heartbeat")
+        await connection.send("x" * 5000)
+        assert await wait_for_close(connection) == 1009
+    await wait_until_equal(lambda: connections(api), 0)
+
+
 async def test_stopping_the_api_tells_clients_to_reconnect(api, database_url, buyer, event):
     """不可使用 4401 或 4404，否則前端不會重連。"""
     with api_process(database_url) as process:

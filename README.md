@@ -18,7 +18,7 @@ docker compose up -d --build
 |---|---|
 | `gateway` | Nginx，提供操作介面並轉送 API，是唯一對外開放的服務，使用主機的 port 8080，預設只接受這台電腦的連線 |
 | `api` | FastAPI，預設 2 個副本 |
-| `worker-short`、`worker-batch` | 背景工作。前者負責逾時釋放、付款結果查詢與退款，後者目前沒有工作 |
+| `worker-short`、`worker-batch` | 背景工作。前者負責逾時釋放、付款結果查詢與退款，後者負責座位匯入 |
 | `payment-service` | 模擬金流 |
 | `postgres` | 資料庫，資料保存在 volume `ticket-app_postgres-data` |
 | `init` | 一次性的初始化程序，完成後狀態為 `Exited (0)` |
@@ -53,6 +53,40 @@ docker compose exec api python -m app.tools.seats scenario-a
 docker compose exec api python -m app.tools.seats generate --event-id 1 --zone A --rows 50 --seats-per-row 50
 ```
 
+## 匯入座位
+
+操作畫面尚未實作，目前以 API 匯入。`sample-data` 內有以下範例檔，活動需有 A、B、C、D 四個區域：
+
+| 檔案 | 內容 |
+|---|---|
+| `seats.csv`、`seats.json` | 各 200 個座位，可先後匯入同一個活動 |
+| `seats-with-errors.csv` | 10 列，包含各種錯誤。先匯入 `seats.csv` 時有 7 列錯誤，其中 1 列為座位已存在 |
+| `seats-100000.csv` | 100,000 個座位，約 2 秒匯入完成。與 `seats.csv` 有相同的座位，請匯入另一個活動 |
+
+```bash
+API=http://localhost:8080/api/v1
+# 登入，並建立有四個區域的草稿
+curl -s -c /tmp/cookies.txt -H 'Content-Type: application/json' $API/auth/login \
+  -d '{"email": "user@example.com", "password": "user-password"}'
+curl -s -b /tmp/cookies.txt -H 'Content-Type: application/json' $API/events -d '{
+  "title": "匯入測試", "category": "演唱會", "venue": "範例體育館",
+  "sale_starts_at": "2026-12-24T00:00:00Z", "sale_ends_at": "2027-12-31T00:00:00Z",
+  "zones": [{"zone_code": "A", "price": 4800}, {"zone_code": "B", "price": 3600},
+            {"zone_code": "C", "price": 2400}, {"zone_code": "D", "price": 1200}]}'
+
+# 以回傳的活動編號上傳。同一活動一次只能有一個匯入，因此完成後才能上傳下一個檔案
+curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats.csv
+curl -s -b /tmp/cookies.txt $API/events/1/imports -F file=@sample-data/seats-with-errors.csv -F mode=skip_invalid
+
+# 以回傳的 job 編號查詢進度與下載錯誤報告
+curl -s -b /tmp/cookies.txt $API/events/1/imports/2
+curl -s -b /tmp/cookies.txt $API/events/1/imports/2/errors.csv
+```
+
+- **格式**：欄位為 `zone_code,row_label,seat_number`。CSV 第一列必須是標題列，JSON 為物件陣列，皆為 UTF-8。上限 20MB、100,000 列。
+- **模式**：`all_or_nothing`（預設）有任何錯誤就不寫入，`skip_invalid` 只略過錯誤的列。
+- 匯入進行中時，活動無法發布，也無法上傳其他檔案。相同的檔案不會重複匯入。
+
 ## 操作介面
 
 開啟 <http://localhost:8080>，以上方的測試帳號登入，或自行註冊。
@@ -64,7 +98,8 @@ docker compose exec api python -m app.tools.seats generate --event-id 1 --zone A
 | 註冊、登入、登出 | 可用 |
 | 系統配位、付款、取消並退款、我的訂單 | 可用 |
 | 即時座位圖與自己選位、活動列表、提前結束售票（Admin） | 畫面已完成，等待後端的 API，目前會顯示錯誤提示 |
-| 監控與告警、活動管理、座位匯入、報表、使用者管理 | 尚未實作 |
+| 座位匯入 | 畫面尚未實作，可使用 API，見[匯入座位](#匯入座位) |
+| 監控與告警、活動管理、報表、使用者管理 | 尚未實作 |
 
 尚未有 API 的畫面，可在開發伺服器以模擬資料查看，做法見 [docs/FRONTEND_PLAN.md](docs/FRONTEND_PLAN.md)「開發與測試」。
 
@@ -103,11 +138,13 @@ docker compose exec api python -m app.tools.consistency
 
 ## 已知問題與未完成項目
 
-- 尚未實作：座位匯入、即時座位圖與活動列表的 API、活動修改、監控與告警、Excel 報表，以及管理者的操作介面。
+- 尚未實作：座位匯入的操作畫面、即時座位圖與活動列表的 API、活動修改、監控與告警、Excel 報表，以及管理者的操作介面。
 - 目前沒有查詢座位編號的 API，指定座位下單時須由資料庫取得編號；指定區域與張數則不需要。
 - 下單使用的 idempotency key 不會自動清除（`DESIGN.md` B32）。
 - Swagger UI 的網頁資源由 CDN 載入，無法連上網路時看不到畫面，但不影響 API。
 - 沒有限制登入的嘗試次數。
+- 匯入失敗的原因不在檔案內時（例如事後才補上缺少的區域），相同的檔案無法以相同模式重新匯入，須改用另一種模式或修改檔案（`DESIGN.md` I4）。
+- 批次 worker 被暫停而非終止時，進行中的匯入會停住，活動也無法發布，直到 worker 恢復或重新啟動。
 - 操作介面只有桌面版。結果不明的下單（例如逾時）只在同一個頁面內沿用 idempotency key，離開後不保留（`DESIGN.md` U5）。
 
 ## 相關文件

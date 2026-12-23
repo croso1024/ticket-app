@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.responses import error_response
@@ -68,6 +69,9 @@ class RequestContextMiddleware:
 
         try:
             await self._app(scope, receive, send_with_headers)
+        except ClientDisconnect:
+            # 客戶端在內容傳完之前中斷，例如取消上傳。已沒有人能收到回應，也不是系統錯誤（M2）
+            logs.info("client_disconnected")
         except Exception as error:
             code = self._log_unhandled(logs, error)
             if status_code is not None:

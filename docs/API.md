@@ -117,6 +117,7 @@
   3. `import_in_progress`
   4. `sale_period_ended`
   5. `event_has_no_seats`
+  - 匯入正在寫入座位時（100,000 列約 0.5 秒）會等待寫入完成，再依上述條件判斷。
 - **提前結束售票**：尚未開賣的活動也可使用，此時 `sale_ends_at` 會早於 `sale_starts_at`；資料庫限制與售票狀態的判斷都必須允許。售票已結束時回覆 200，不改變時間。
 
 ### 座位
@@ -133,7 +134,7 @@
 
 | 方法與路徑 | 用途 | Admin | User | Viewer | 未登入 | 成功 | 主要錯誤 | 規格 |
 |---|---|---|---|---|---|---|---|---|
-| `POST /events/{event_id}/imports` | 上傳檔案並建立 job | ✓ | 建立者 | ✗ | ✗ | 202 新 job；200 既有 job | `file_too_large`、`import_in_progress`、`event_already_published` | I3、I4、I6、I7、I13、A5 |
+| `POST /events/{event_id}/imports` | 上傳檔案並建立 job | ✓ | 建立者 | ✗ | ✗ | 202 新 job；200 既有 job | `file_too_large`、`import_in_progress`、`event_already_published`、`too_many_uploads`（I21） | I3、I4、I6、I7、I13、A5 |
 | `GET /events/{event_id}/imports` | 此活動的 job 列表，不含 `errors` | ✓ | 建立者 | ✗ | ✗ | 200 | | |
 | `GET /events/{event_id}/imports/{import_id}` | job 狀態、進度與前 100 筆錯誤 | ✓ | 建立者 | ✗ | ✗ | 200 | | I11、I12 |
 | `GET /events/{event_id}/imports/{import_id}/errors.csv` | 下載完整錯誤報告 | ✓ | 建立者 | ✗ | ✗ | 200 | `job_not_ready` | I11、I12 |
@@ -356,7 +357,7 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 
 | 欄位 | 說明 |
 |---|---|
-| `file` | 副檔名為 `.csv` 或 `.json`，上限 20MB（20 × 1024 × 1024 bytes） |
+| `file` | 副檔名為 `.csv` 或 `.json`，不分大小寫，上限 20MB（20 × 1024 × 1024 bytes） |
 | `mode` | `all_or_nothing`（預設）或 `skip_invalid` |
 
 ```json
@@ -386,15 +387,15 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 |---|---|
 | `status` | `pending`、`running`、`succeeded`、`failed` |
 | `phase` | 執行中為 `validating` 或 `writing`，其餘為 `null`。`processed_rows` 在換階段時從 0 重新計算；其他 worker 接手時也會從頭開始 |
-| `total_rows` | 解析完成前為 `null` |
+| `total_rows` | 解析完成前為 `null`；因 `invalid_file` 或 `too_many_rows` 失敗時也是 |
 | `error_count` | 錯誤列的總數，一列只計一次 |
 | `errors` | 依列號排序的前 100 筆（I11）；列號規則見 I12 |
-| `errors[].reason` | `missing_field`、`invalid_value`、`unknown_zone`、`duplicate_in_file`、`existing_seat` |
-| `failure_reason` | `invalid_file`（無法解析）、`too_many_rows`、`invalid_rows`（`all_or_nothing` 有錯誤列）；未失敗時為 `null` |
+| `errors[].reason` | `missing_field`、`invalid_value`、`unknown_zone`、`duplicate_in_file`、`existing_seat`。一列有多種錯誤時依此順序只記錄第一種（I20） |
+| `failure_reason` | `invalid_file`（無法解析，或沒有任何資料）、`too_many_rows`、`invalid_rows`（`all_or_nothing` 有錯誤列）、`internal_error`（系統錯誤，可重新上傳相同的檔案，I14、I15）；未失敗時為 `null` |
 
 `skip_invalid` 即使所有列都有錯誤，仍為 `succeeded`，`imported_count` 為 0。
 
-重複上傳時依序判斷（I3、I4、I6、I7）：
+重複上傳時依序判斷（I3、I4、I6、I7）。「相同檔案」指內容與格式都相同（I16），不比較檔名；因 `internal_error` 失敗的 job 不列入（I15）：
 
 1. 有相同檔案、相同模式的 job：回傳該 job，狀態碼 200。
 2. 有相同檔案、不同模式的 job，且仍在執行或已寫入座位：回傳該 job，狀態碼 200。
@@ -506,8 +507,9 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 409 | `job_not_ready` | job 尚未完成就下載錯誤報告；或匯出尚未完成或已失敗時下載報表 |
 | 410 | `export_expired` | 報表已超過保留時間（P5） |
 | 422 | `payment_amount_mismatch` | 金流回呼的金額與付款紀錄不同 |
+| 429 | `too_many_uploads` | 同時上傳的檔案過多，稍後以相同的檔案重試即可（I21） |
 
-設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`，實作前端時沿用相同樣式。
+設計稿的「錯誤提示」沒有這些 `code`。使用者會遇到的是 `event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`，實作前端時沿用相同樣式。
 
 ### 補充的 details
 

@@ -12,7 +12,7 @@ describe.skipIf(!GATEWAY_URL)('Gateway', () => {
   // 這裡需要真正的網路
   beforeEach(() => server.use(http.all('*', () => passthrough())))
 
-  test.each(['/', '/login', '/events', '/events/3?zone=A', '/orders/7'])(
+  test.each(['/', '/login', '/events', '/events/3?zone=A', '/orders/7', '/admin/monitor'])(
     '%s 回傳不快取的 index.html',
     async (path) => {
       const response = await get(path)

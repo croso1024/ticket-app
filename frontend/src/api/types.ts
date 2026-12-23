@@ -98,3 +98,44 @@ export interface SeatSnapshot {
   seq: number
   seats: SeatState[]
 }
+
+/** 一秒內所有 API 副本的合計。該秒沒有任何副本的資料時，除 `at` 外皆為 null。 */
+export interface MetricPoint {
+  at: string
+  rps: number | null
+  /** 0～1。沒有請求時為 null。 */
+  error_rate: number | null
+  latency_ms: { p50: number; p95: number; p99: number } | null
+  connections: number | null
+  /** 0～1，全站合計。沒有下單時為 null。 */
+  purchase_failure_rate: number | null
+}
+
+export interface MetricList {
+  /** 由舊到新，每秒一筆，固定為整個區間。 */
+  items: MetricPoint[]
+  server_time: string
+  thresholds: { error_rate: number; p95_ms: number; purchase_failure_rate: number }
+}
+
+export type AlertRule =
+  | 'error_rate'
+  | 'latency_p95'
+  | 'purchase_failure_rate'
+  | 'late_payment_rate'
+  | 'background_stalled'
+
+export interface Alert {
+  id: number
+  rule: AlertRule
+  /** 全站為 `system`，活動為 `event:<編號>`，背景工作為工作名稱。 */
+  target: string
+  /** 觸發當時的活動，之後可能已改名或刪除。 */
+  event: { id: number; title: string } | null
+  /** 比率為 0～1，延遲為毫秒，背景工作為已等待的秒數。 */
+  value: number
+  threshold: number
+  started_at: string
+  last_triggered_at: string
+  resolved_at: string | null
+}

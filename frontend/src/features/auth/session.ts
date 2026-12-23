@@ -90,3 +90,6 @@ export function useUser(): User {
 
 /** Viewer 只能瀏覽，查詢自己的訂單會得到 `forbidden`。 */
 export const canBuy = (user: User) => user.role !== 'viewer'
+
+/** 監控、使用者管理與日誌查詢只開放 Admin（M1）。 */
+export const isAdmin = (user: User) => user.role === 'admin'

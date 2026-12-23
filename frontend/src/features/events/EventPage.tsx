@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router'
 import { ApiError, hasCode } from '@/api/errors'
 import type { SeatSelection } from '@/api/orders'
 import type { Event, SaleStatus } from '@/api/types'
-import { canBuy, useUser } from '@/features/auth/session'
+import { canBuy, isAdmin, useUser } from '@/features/auth/session'
 import { activeOrdersQuery } from '@/features/orders/queries'
 import { useOrderPlacement } from '@/features/orders/useOrderPlacement'
 import { ownSeats } from '@/features/seats/seatLook'
@@ -107,7 +107,7 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
         <div className={styles.state}>
           <SaleState event={event} phase={phase} soldOut={soldOut} />
           {!seats.layoutError && <ConnectionState status={seats.status} />}
-          {user.role === 'admin' && <EndSaleButton event={event} phase={phase} />}
+          {isAdmin(user) && <EndSaleButton event={event} phase={phase} />}
         </div>
       </div>
       <ZoneCards zones={event.zones} selected={zone} counts={counts} onSelect={setZoneCode} />

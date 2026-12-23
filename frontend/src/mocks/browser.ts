@@ -3,6 +3,7 @@ import { setupWorker } from 'msw/browser'
 
 import type { User } from '@/api/types'
 
+import { MonitoringMock } from './monitoring'
 import { SeatStreamMock } from './seatHandlers'
 import { regularZone, TicketingMock } from './ticketing'
 import { eventHandlers, orderHandlers } from './ticketingHandlers'
@@ -76,6 +77,13 @@ const DOMAINS: Record<string, () => AnyHandler[]> = {
     // 在瀏覽器的 console 操作，用於重現連線異常，例如 mockSeats.disconnect()
     Object.assign(window, { mockSeats: stream, mockTicketing: mock })
     return stream.handlers
+  },
+  monitoring: () => {
+    const monitoring = new MonitoringMock(currentUser)
+    monitoring.scene = 'alert'
+    // 在瀏覽器的 console 切換畫面，例如 mockMonitoring.scene = 'stale'
+    Object.assign(window, { mockMonitoring: monitoring })
+    return monitoring.handlers
   },
 }
 

@@ -1,17 +1,22 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, type RouteObject } from 'react-router'
 
 import { ApiError } from '@/api/errors'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
+import { RequireAdmin } from '@/features/auth/RequireAdmin'
 import { RequireBuyer } from '@/features/auth/RequireBuyer'
 import { RequireLogin } from '@/features/auth/RequireLogin'
 import { EventPage } from '@/features/events/EventPage'
 import { EventsPage } from '@/features/events/EventsPage'
 import { OrderPage } from '@/features/orders/OrderPage'
 import { OrdersPage } from '@/features/orders/OrdersPage'
-import { PageError } from '@/shared/PageState'
+import { PageError, PageLoading } from '@/shared/PageState'
 
 import { Layout } from './Layout'
+
+// 圖表套件很大，只有 Admin 需要，因此另外下載
+const MonitorPage = lazy(() => import('@/features/monitoring/MonitorPage'))
 
 /**
  * 第一層路徑必須與 infra/gateway/nginx.conf 一致，否則重新整理頁面會得到 404。
@@ -37,6 +42,19 @@ export const routes: RouteObject[] = [
                 children: [
                   { path: '/orders', element: <OrdersPage /> },
                   { path: '/orders/:orderId', element: <OrderPage /> },
+                ],
+              },
+              {
+                element: <RequireAdmin />,
+                children: [
+                  {
+                    path: '/admin/monitor',
+                    element: (
+                      <Suspense fallback={<PageLoading />}>
+                        <MonitorPage />
+                      </Suspense>
+                    ),
+                  },
                 ],
               },
               { path: '*', element: <PageError error={new ApiError('not_found')} /> },

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { formatDuration, formatMoney, serviceFee } from './format'
+import { formatDuration, formatMoney, formatPercent, formatPeriod, serviceFee } from './format'
 
 test.each([
   [9600, 480],
@@ -22,4 +22,21 @@ test('金額與倒數的格式', () => {
     '01:04:36',
     '3 天 00:00:05',
   ])
+})
+
+test('比率較小時保留兩位小數', () => {
+  expect([0, 0.00224, 0.01, 0.1794, 0.7, 1].map(formatPercent)).toEqual([
+    '0%',
+    '0.22%',
+    '1%',
+    '17.9%',
+    '70%',
+    '100%',
+  ])
+})
+
+test('期間跨日時，結束時間加上日期', () => {
+  const at = (day: number, second: number) => new Date(2020, 11, day, 12, 0, second).toISOString()
+  expect(formatPeriod(at(24, 5), at(24, 41))).toBe('2020/12/24 12:00:05 至 12:00:41')
+  expect(formatPeriod(at(24, 5), at(25, 0))).toBe('2020/12/24 12:00:05 至 2020/12/25 12:00:00')
 })

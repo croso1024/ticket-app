@@ -27,20 +27,26 @@ const KEY_CODES = { Tab: 9, Enter: 13, ArrowDown: 40 }
 const press = (input: HTMLElement, key: keyof typeof KEY_CODES) =>
   fireEvent.keyDown(input, { key, keyCode: KEY_CODES[key] })
 
+/** 一次輸入全部的內容。逐字輸入會重新繪製整個表單數十次，CPU 滿載時可能超過測試的時間上限。 */
+async function paste(user: User, input: HTMLElement, text: string) {
+  await user.click(input)
+  await user.paste(text)
+}
+
 async function pickTime(user: User, name: string, text: string) {
-  await user.click(field(name))
   await user.clear(field(name))
-  await user.type(field(name), `${text}{Enter}`)
+  await paste(user, field(name), text)
+  await user.keyboard('{Enter}')
 }
 
 async function fill(user: User) {
-  await user.type(field('標題'), ' 新年爵士夜 ')
-  await user.type(screen.getByRole('combobox', { name: '分類' }), '講座')
-  await user.type(field('場地'), '範例音樂廳')
+  await paste(user, field('標題'), ' 新年爵士夜 ')
+  await paste(user, screen.getByRole('combobox', { name: '分類' }), '講座')
+  await paste(user, field('場地'), '範例音樂廳')
   await pickTime(user, '開賣時間', '2040-01-05 12:00')
   await pickTime(user, '售票結束時間', '2040-01-20 18:30')
-  await user.type(field('第 1 個區域的代碼'), 'A')
-  await user.type(screen.getByRole('spinbutton', { name: '第 1 個區域的票價' }), '2800')
+  await paste(user, field('第 1 個區域的代碼'), 'A')
+  await paste(user, screen.getByRole('spinbutton', { name: '第 1 個區域的票價' }), '2800')
 }
 
 test('建立草稿後進入管理頁，返回時不會回到表單', async () => {

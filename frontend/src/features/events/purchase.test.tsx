@@ -80,7 +80,7 @@ test('售票結束後仍顯示待付款的訂單', async () => {
 
 test('開賣時間到達時自動開放，不需重新整理', async () => {
   const { mock } = startTicketing()
-  mock.addEvent({ id: 2, sale_starts_at: fromNow(1) }, [regularZone('A', 100, 1, 4)])
+  mock.addEvent({ id: 2, sale_starts_at: fromNow(3) }, [regularZone('A', 100, 1, 4)])
   renderApp('/events/2')
   expect(await screen.findByRole('heading', { name: '距離開賣' })).toBeInTheDocument()
   let requests = 0

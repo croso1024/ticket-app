@@ -43,11 +43,11 @@ flowchart TB
 3. **背景工作可重複執行**，中途被終止後能由其他 worker 接手。
 4. **狀態變更與待發送事件在同一個 transaction 寫入**，避免資料已改但通知遺失。
 
-## 從第一天就要保留的擴充點
+## 擴充點
 
-以下項目事後補上的成本很高，最小可用版也必須具備：
+以下項目事後補上的成本很高，因此一開始就納入設計：
 
-| 擴充點 | 讓哪些功能可以之後擴充 |
+| 擴充點 | 用途與可擴充的方向 |
 |---|---|
 | 事件帶有同一活動內遞增的序號 | 漏事件偵測、更細緻的即時座位圖 |
 | `request_id` 貫穿 API、worker 與金流服務 | 跨服務日誌查詢、完整的日誌平台 |
@@ -69,7 +69,7 @@ flowchart TB
 | `backend/app/setup` | 一次性的初始化程序：資料表、金流服務的日誌帳號、測試帳號 |
 | `backend/app/tools` | 開發與壓測用的指令，例如產生座位 |
 | `backend/migrations` | 資料庫 schema 變更 |
-| `backend/tests` | `unit`、`integration`、`concurrency` 三類測試 |
+| `backend/tests` | `unit`、`integration`、`concurrency` 三類測試，另有需要單獨執行的 `large`（50 萬筆訂單的匯出） |
 | `payment-service` | 模擬金流服務，獨立部署 |
 | `frontend` | 操作介面 |
 | `infra/gateway` | Gateway 設定 |

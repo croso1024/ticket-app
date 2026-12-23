@@ -162,7 +162,7 @@ async def test_order_list_of_the_buyer(api, rush):
 async def test_polling_does_not_read_items_that_are_not_due(api, sql, rush, query, parameters):
     """訂單的統計停留在開賣前，付款則已更新。
 
-    付款的統計停留在全部都已完成時，會讀過所有處理中的付款，見 docs/PLAN.md「待觀察」。
+    付款的統計停留在全部都已完成時，會讀過所有處理中的付款，見 DESIGN.md「背景工作的領取與接手」。
     """
     await sql.execute("""
         INSERT INTO payments (order_id, amount, request_id, next_attempt_at)

@@ -1,4 +1,4 @@
-"""以腳本產生座位，供開發與壓測使用。正式的座位由匯入功能建立（docs/PLAN.md 第 6 項）。
+"""以腳本產生座位，供開發與壓測使用。正式的座位由匯入功能建立。
 
     # 為既有的草稿產生 50 排、每排 50 個座位
     docker compose exec api python -m app.tools.seats generate \

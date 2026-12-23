@@ -659,6 +659,31 @@ test('上傳逾時且無法確認結果時，重送相同檔案得到已建立�
   expect(started.imports.jobs).toHaveLength(1)
 }, 20_000)
 
+test('重送後得到的匯入因系統錯誤而失敗時，不說明為先前已匯入', async () => {
+  const { imports, latest } = startDraft()
+  const { user } = await openManager()
+  server.use(
+    http.post(
+      api('/events/:id/imports'),
+      () => {
+        imports.addJob({ event_id: 2, file: { format: 'csv', content: GOOD } })
+        return HttpResponse.error()
+      },
+      { once: true },
+    ),
+  )
+  await upload(user)
+  await screen.findByText(/檔案可能已經收到/)
+  await title('等待匯入')
+  await user.click(button('再試一次'))
+  await screen.findByText('這個檔案已經在匯入，沒有重複執行')
+  imports.finish(latest(), { status: 'failed', failure_reason: 'internal_error' })
+  await title('系統發生錯誤，匯入沒有完成')
+  // 此時可以重新上傳相同的檔案（I15）
+  expect(screen.getByText(/請重新上傳相同的檔案/)).toBeInTheDocument()
+  expect(screen.queryByText(/沒有重複執行/)).not.toBeInTheDocument()
+})
+
 test('快速連點只上傳一次', async () => {
   startDraft()
   const { user } = await openManager()

@@ -50,7 +50,10 @@ export function ImportResult({ job, canImport, requestedMode, ref }: ImportResul
   return (
     <>
       <section ref={ref} tabIndex={-1} aria-label={`匯入結果：${job.file_name}`} className={styles.job}>
-        {requestedMode && <NoticeBox notice={describeRepeated(job, requestedMode)} />}
+        {/* 因系統錯誤而失敗時可以重新上傳（I15），不可說明為先前已經匯入 */}
+        {requestedMode && job.failure_reason !== 'internal_error' && (
+          <NoticeBox notice={describeRepeated(job, requestedMode)} />
+        )}
         <div className={styles.head}>
           <span aria-hidden className={`${styles.tone} ${styles[tone]}`}>
             {ICONS[tone]}

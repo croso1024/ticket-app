@@ -1,15 +1,64 @@
 """活動的端點。"""
 
+from typing import Annotated
+
+from fastapi import Query
+from pydantic import Field
+
 from app.api.authorization import CurrentUserDep, create_router, requires, requires_login
 from app.api.dependencies import RuntimeDep
+from app.api.pagination import CursorParam, LimitParam
 from app.api.responses import documented_errors
-from app.api.schemas import ResourceId
+from app.api.schemas import Line, ResourceId, Timestamp
 from app.core.errors import ErrorCode
 from app.modules.auth.roles import Role
-from app.modules.events import service
-from app.modules.events.models import CreateEventRequest, Event, PublishEventRequest
+from app.modules.events import queries, service
+from app.modules.events.models import (
+    Category,
+    CreateEventRequest,
+    Event,
+    EventList,
+    EventSort,
+    EventStatus,
+    PublishEventRequest,
+)
 
 router = create_router(prefix="/events", tags=["活動"])
+
+TitleKeyword = Annotated[Line, Field(min_length=1, max_length=200)]
+
+
+@router.get("", summary="活動列表")
+@requires_login
+async def list_events(
+    user: CurrentUserDep,
+    runtime: RuntimeDep,
+    status: EventStatus | None = None,
+    category: Annotated[Category | None, Query(description="必須完全相同")] = None,
+    q: Annotated[TitleKeyword | None, Query(description="標題關鍵字，不分大小寫")] = None,
+    mine: Annotated[bool, Query(description="只列出自己建立的活動")] = False,
+    sale_starts_from: Annotated[
+        Timestamp | None, Query(description="開賣時間的起點，包含此時間")
+    ] = None,
+    sale_starts_to: Annotated[
+        Timestamp | None, Query(description="開賣時間的終點，包含此時間")
+    ] = None,
+    sort: Annotated[EventSort, Query(description="`-` 代表由新到舊")] = "-created_at",
+    limit: LimitParam = 20,
+    cursor: CursorParam = None,
+) -> EventList:
+    """已發布的活動，以及自己的草稿。Admin 可看到所有草稿，Viewer 只能看到已發布的活動。"""
+    filters = queries.EventFilters(
+        status=status,
+        category=category,
+        title_keyword=q,
+        created_by=user.id if mine else None,
+        sale_starts_from=sale_starts_from,
+        sale_starts_to=sale_starts_to,
+    )
+    return await queries.list_events(
+        runtime.db, user, filters, sort=sort, limit=limit, cursor=cursor
+    )
 
 
 @router.post("", summary="建立活動草稿", status_code=201)

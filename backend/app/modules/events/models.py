@@ -18,6 +18,8 @@ from app.api.schemas import (
 
 EventStatus = Literal["draft", "published"]
 SaleStatus = Literal["not_published", "ended", "not_started", "on_sale"]
+# `-` 代表由新到舊
+EventSort = Literal["created_at", "-created_at", "sale_starts_at", "-sale_starts_at"]
 
 MAX_ZONES = 100
 # 一筆訂單最多 4 張再加上服務費，總額仍在 integer 的範圍內
@@ -99,4 +101,10 @@ class EventContent(BaseModel):
 
 
 class Event(EventContent):
+    server_time: datetime
+
+
+class EventList(BaseModel):
+    items: list[EventContent]
+    next_cursor: str | None
     server_time: datetime

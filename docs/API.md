@@ -104,9 +104,10 @@
 | `POST /admin/events/{event_id}/end-sale` | 提前結束售票 | ✓ | ✗ | ✗ | ✗ | 200 | `sale_not_open`（`not_published`） | E3、E9、E10 |
 
 - **列表參數**
-  - 篩選：`status`、`category`、`q`（標題關鍵字）、`mine`（只列出自己建立的）、`sale_starts_from`、`sale_starts_to`。
+  - 篩選：`status`、`category`（完全相同）、`q`（標題關鍵字，不分大小寫）、`mine`（只列出自己建立的）、`sale_starts_from`、`sale_starts_to`（皆包含該時間）。規則見 E12。
   - 排序：`sort` 為 `created_at` 或 `sale_starts_at`，加上 `-` 代表由新到舊，預設 `-created_at`。
   - 不提供依 `sale_ends_at` 排序：提前結束售票會改變其值，翻頁時可能重複或遺漏。
+  - 每一筆與單一活動的格式相同，只少了 `server_time`。翻頁期間有新增或修改時的保證見 E13。
 - **修改**
   - 已發布後，內容只要包含 `zones`、`sale_starts_at` 或 `sale_ends_at` 即回覆 `event_already_published`，不比較值是否相同。
   - `zones` 為完整清單，以 `zone_code` 對應既有的區域。移除已有座位的區域時回覆 `zone_has_seats`；變更代碼視為移除後新增。

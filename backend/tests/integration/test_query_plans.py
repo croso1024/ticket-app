@@ -4,11 +4,16 @@
 統計，再寫入大量資料，並以實際讀取的 block 數判斷，而不是只確認索引存在。
 """
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import text
 
+from app.modules.auth.roles import Role
+from app.modules.auth.service import User
+from app.modules.events import queries as event_queries
+from app.modules.events.queries import EventFilters
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
 from app.modules.seat_import import active
@@ -166,3 +171,56 @@ async def test_polling_for_unfinished_imports(api, import_history):
 async def test_active_import_of_the_event(api, import_history):
     parameters = {"event_id": import_history["id"]}
     assert await blocks_read(api, active.SELECT_ACTIVE, parameters) <= MAX_BLOCKS
+
+
+@pytest.fixture
+async def many_events(sql, owner):
+    """統計更新後才由其他人建立大量活動，自己的活動只有最舊的 3 個。回傳最舊的建立時間。"""
+    other_id = await sql.fetchval(
+        "INSERT INTO users (email, password_hash, role)"
+        " VALUES ('other@example.com', 'unused', 'user') RETURNING id"
+    )
+    insert = """
+        INSERT INTO events (created_by, title, description, category, venue, status,
+                            created_at, sale_starts_at, sale_ends_at)
+        SELECT $1, '活動', repeat('內容', 50), '演唱會', '範例體育館', 'published',
+               now() + (number + $3::int) * interval '1 minute',
+               now() + (number + $3::int) * interval '1 minute', now() + interval '1 year'
+        FROM generate_series(1, $2::int) AS number
+    """
+    await sql.execute(insert, owner.user.id, 3, 0)
+    await sql.execute("VACUUM ANALYZE events")
+    await sql.execute(insert, other_id, ROWS, 3)
+    return await sql.fetchval("SELECT min(created_at) FROM events")
+
+
+@pytest.mark.parametrize("sort", ["-created_at", "created_at", "sale_starts_at", "-sale_starts_at"])
+@pytest.mark.parametrize("role", Role)
+@pytest.mark.parametrize("page", ["first", "middle"])
+async def test_event_list_reads_only_one_page(api, owner, many_events, sort, role, page):
+    """後面的頁也不可讀過前面的活動，否則翻得越後面越慢。"""
+    middle = (many_events + timedelta(minutes=ROWS // 2), ROWS // 2)
+    query, parameters = event_queries.build_list_query(
+        User(id=owner.user.id, email=owner.user.email, role=role),
+        EventFilters(),
+        sort=sort,
+        limit=21,
+        after=middle if page == "middle" else None,
+        server_time=many_events,
+    )
+    # 每筆都要取得區域，因此上限較高
+    assert await blocks_read(api, query, parameters) <= 2 * MAX_BLOCKS
+
+
+async def test_own_events_among_many_others(api, sql, owner, many_events):
+    """活動由人逐一建立，不會在一分鐘內大量增加，因此這裡先更新統計。"""
+    await sql.execute("ANALYZE events")
+    query, parameters = event_queries.build_list_query(
+        owner.user,
+        EventFilters(created_by=owner.user.id),
+        sort="-created_at",
+        limit=21,
+        after=None,
+        server_time=many_events,
+    )
+    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS

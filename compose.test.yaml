@@ -25,7 +25,8 @@ services:
     extends:
       file: compose.yaml
       service: api
-    # 以下與下方的金流設定固定為預設值，測試結果不受 .env 影響
+    # 以下與下方的金流設定固定，測試結果不受 .env 影響。
+    # 兩個副本就能驗證多副本的行為，因此少於預設的 4 個，減少測試占用的 CPU
     deploy:
       replicas: 2
     environment:

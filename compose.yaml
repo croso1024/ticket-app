@@ -4,7 +4,7 @@ name: ticket-app
 
 x-backend-environment: &backend-environment
   DATABASE_URL: postgresql://${POSTGRES_USER:-ticket_app}:${POSTGRES_PASSWORD:-ticket_app_dev}@postgres:5432/${POSTGRES_DB:-ticket_app}
-  DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
   DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-5}
   PAYMENT_SERVICE_URL: http://payment-service:8000
   PAYMENT_SERVICE_TIMEOUT_SECONDS: ${PAYMENT_SERVICE_TIMEOUT_SECONDS:-5}
@@ -76,7 +76,7 @@ services:
       init:
         condition: service_completed_successfully
     deploy:
-      replicas: ${API_REPLICAS:-2}
+      replicas: ${API_REPLICAS:-4}
       resources:
         limits:
           memory: 512M

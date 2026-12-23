@@ -17,7 +17,7 @@ docker compose up -d --build
 | 服務 | 用途 |
 |---|---|
 | `gateway` | Nginx，提供操作介面並轉送 API，是唯一對外開放的服務，使用主機的 port 8080，預設只接受這台電腦的連線 |
-| `api` | FastAPI，預設 2 個副本 |
+| `api` | FastAPI，預設 4 個副本。主機的 CPU 或記憶體不足時，可設定 `API_REPLICAS` 減少 |
 | `worker-short`、`worker-batch` | 背景工作。前者負責逾時釋放、付款結果查詢、退款與座位事件編號，後者負責座位匯入 |
 | `payment-service` | 模擬金流 |
 | `postgres` | 資料庫，資料保存在 volume `ticket-app_postgres-data` |

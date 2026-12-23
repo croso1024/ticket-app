@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr
-    db_pool_size: Annotated[int, Field(ge=1, le=200)] = 20
+    db_pool_size: Annotated[int, Field(ge=1, le=200)] = 10
     db_pool_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
 
     payment_service_url: str = "http://payment-service:8000"

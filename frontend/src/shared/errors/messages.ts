@@ -35,8 +35,8 @@ const NOTICES: Record<string, Notice> = {
   forbidden: { tone: 'error', title: '沒有權限執行此操作', body: '你的角色無法使用這項功能。' },
   cannot_modify_self: {
     tone: 'error',
-    title: '不能修改自己的帳號',
-    body: '請由其他 Admin 修改你的角色或狀態。',
+    title: '無法修改自己的帳號',
+    body: '不能停用自己，也不能變更自己的角色。請由其他管理員操作。',
   },
   not_found: { tone: 'info', title: '找不到這個頁面', body: '內容不存在，或你沒有查看的權限。' },
   validation_failed: { tone: 'error', title: '有欄位需要修正', body: '請依欄位下方的說明修改。' },

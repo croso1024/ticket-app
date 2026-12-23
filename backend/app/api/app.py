@@ -14,6 +14,7 @@ from app.api.origin import OriginMiddleware
 from app.api.responses import install_error_handlers
 from app.core.config import ApiSettings
 from app.core.database import Database, describe_unavailable, is_database_unavailable
+from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.events.router import admin_router as admin_events_router
 from app.modules.events.router import router as events_router
@@ -104,6 +105,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
         payments_router,
         exports_router,
         monitoring_router,
+        admin_router,
         health.router,
         docs.router,
     ):

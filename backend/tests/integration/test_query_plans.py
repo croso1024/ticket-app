@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
+from app.modules.admin import logs as admin_logs
 from app.modules.auth.roles import Role
 from app.modules.auth.service import User
 from app.modules.events import queries as event_queries
@@ -464,4 +465,20 @@ async def test_alert_list(api, sql, status):
         ROWS,
     )
     query, parameters = build_list_query(status=status, limit=21, before_id=None)
+    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS
+
+
+async def test_logs_of_one_request(api, sql):
+    """日誌不會自動清除（M6），查詢一個請求不可讀過所有日誌。"""
+    await sql.execute("VACUUM ANALYZE service_logs")
+    await sql.execute(
+        """
+        INSERT INTO service_logs (logged_at, service, instance_id, request_id, parent_request_id,
+                                  level, event)
+        SELECT now(), 'api', 'x', 'req-' || number, 'req-' || (number - 1), 'info', 'test'
+        FROM generate_series(1, $1::int) AS number
+        """,
+        ROWS,
+    )
+    query, parameters = admin_logs.build_list_query(request_id="req-7", limit=101, after=None)
     assert await blocks_read(api, query, parameters) <= MAX_BLOCKS

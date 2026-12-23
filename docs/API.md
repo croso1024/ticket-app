@@ -200,9 +200,10 @@
 | `PATCH /admin/users/{user_id}` | 修改 `role` 或 `is_active` | ✓ 不可為自己 | ✗ | ✗ | ✗ | 200 | `cannot_modify_self` | A1、A3～A6、A8～A10 |
 | `GET /admin/logs` | 以 `request_id` 查詢各服務的日誌 | ✓ | ✗ | ✗ | ✗ | 200 | | M5、M12、M13 |
 
-- 使用者列表可用 `q`（email 關鍵字）、`role`、`is_active` 篩選。
+- 使用者列表由新到舊，可用 `q`（email 關鍵字，不分大小寫）、`role`、`is_active` 篩選。欄位見[使用者與日誌](#使用者與日誌)。
+- 修改使用者時傳入 `role`、`is_active` 至少一項，回傳修改後的使用者。有變更時，該使用者的所有憑證從下一個請求起失效（A3）；內容相同時不影響憑證。
 - 兩位 Admin 同時停用或降級對方時，後處理的一方已不是 Admin，回覆 `forbidden`（A10）。
-- 日誌的 `request_id` 為必填，比對 `request_id` 與 `parent_request_id`。查無資料時回傳空的 `items`。日誌為批次寫入，剛結束的請求可能稍後才查得到。
+- 日誌由舊到新，`limit` 預設 100。`request_id` 為必填，比對 `request_id` 與 `parent_request_id`。查無資料時回傳空的 `items`。日誌為批次寫入，剛結束的請求可能稍後才查得到。
 
 ### 不需登入的端點
 
@@ -535,6 +536,39 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - `value` 與 `threshold` 為最近一次觸發時的數值與門檻。
 - `resolved_at` 為 `null` 代表進行中。同一 `rule` 與 `target` 最多一筆進行中的告警（M8）。
 - 畫面的文字由前端依 `rule` 與 `target` 產生。
+
+### 使用者與日誌
+
+`GET /admin/users` 的 `items`，以及 `PATCH /admin/users/{user_id}` 的回應：
+
+```json
+{
+  "id": 7,
+  "email": "user@example.com",
+  "role": "user",
+  "is_active": true,
+  "created_at": "2026-12-01T02:00:00Z"
+}
+```
+
+`GET /admin/logs` 的 `items`：
+
+```json
+{
+  "logged_at": "2026-12-24T04:00:00.123456Z",
+  "service": "api",
+  "instance_id": "4f0c…",
+  "request_id": "9f2c41d87b3e4a5f8c6d1e2f3a4b5c6d",
+  "parent_request_id": null,
+  "level": "info",
+  "event": "http_request",
+  "payload": { "method": "POST", "path": "/api/v1/orders", "status_code": 201 }
+}
+```
+
+- `service` 為 `api`、`worker` 或 `payment`，`level` 為 `debug`、`info`、`warning` 或 `error`。
+- `logged_at` 為各服務的本機時間，時鐘不一致時，不同服務之間的先後順序可能有誤差。
+- `payload` 的欄位依 `event` 而異，前端以原始內容顯示。
 
 ## 四、WebSocket 與金流回呼
 

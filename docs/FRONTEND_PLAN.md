@@ -5,7 +5,7 @@
 ## 目前狀態
 
 - **已完成**：第一輪的所有項目，皆以真正的 API 經由 Gateway 驗收。
-- **第二輪**：監控、使用者、日誌的畫面已完成，其餘依階段進行中，見[第二輪](#第二輪)。
+- **第二輪**：所有畫面皆已完成，見[第二輪](#第二輪)。
 - **最後核對的版本**：`main` 的 `484ccb1`（已合併後端第 4、5 項）。開始新的項目前，以 `git diff 484ccb1 main -- docs/API.md DESIGN.md` 查看規格的變更。
 
 ## 結論
@@ -14,6 +14,8 @@
 - **驗收不能完全獨立**：多數畫面需要的 API 尚未完成，因此分成兩個階段。
 
 ## 範圍
+
+「暫不進行」的項目中，除了行動裝置版面與多語系，都已於[第二輪](#第二輪)完成。
 
 | 第一輪 | 暫不進行 |
 |---|---|
@@ -69,9 +71,9 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 | 1. 設計稿 | 活動管理、座位匯入、報表、Admin 訂單、入口、缺少的錯誤提示 | 已完成，使用者已確認 |
 | 2. 報表 | `/events/:eventId/reports`：選擇時區、進度、下載、刪除 | 已完成，並以真正的 API 在瀏覽器操作 |
 | 3. 活動管理 | `/events/new`、`/events/:eventId/manage`：建立、修改、發布、刪除，以及列表的「我的活動」 | 已完成，並以真正的 API 在瀏覽器操作，包含兩人同時編輯 |
-| 4. 座位匯入 | 位於管理頁：上傳、結果、錯誤報告、匯入紀錄。完成後以真正的 API 驗收「建立 → 匯入 → 發布 → 購票 → 報表」 | 進行中 |
+| 4. 座位匯入 | 位於管理頁：上傳、結果、錯誤報告、匯入紀錄。完成後以真正的 API 驗收「建立 → 匯入 → 發布 → 購票 → 報表」 | 已完成，並以真正的 API 在瀏覽器操作，包含 100,000 列的檔案 |
 | 5. Admin 訂單 | `/admin/orders`，以及 Admin 查看他人訂單時的文字 | 已完成，並以真正的 API 在瀏覽器操作 |
-| 6. 收尾 | 補繪登入、註冊、活動列表、我的訂單、使用者、日誌的設計稿（依現有畫面），更新 `README.md` | 設計稿已完成，其餘進行中 |
+| 6. 收尾 | 補繪登入、註冊、活動列表、我的訂單、使用者、日誌的設計稿（依現有畫面），更新 `README.md` | 已完成 |
 
 **實作時必須處理**
 
@@ -88,8 +90,9 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 - **Admin 的頁面**：放在 `routes.tsx` 的 `RequireAdmin` 之下，並以 `isAdmin` 決定是否顯示導覽連結。`nginx.conf` 已包含 `/admin`；新增其他第一層路徑時必須同步修改，由 `routes.test.ts` 檢查。
 - **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`，無法復原的操作使用 `shared/ConfirmModal.tsx`。
 - **`request`**：內容為 `FormData` 時以 multipart 傳送，並以 `timeoutMs` 放寬時間。需要以 200 與 202 分辨既有與新的 job 時，使用 `requestWithStatus`。
+- **以 `cursor` 分頁的列表**：操作後以 `shared/cursorList.ts` 更新快取，不會取消進行中的「載入更多」。
 - **下載**：`shared/download.ts` 的 `startDownload`，可在非同步的檢查之後呼叫（U24）。
-- **mock**：`VITE_MOCK` 新增 `monitoring`、`admin` 與 `reports`。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態，以 `mockReports.jobs` 修改匯出的內容。
+- **mock**：`VITE_MOCK` 新增 `monitoring`、`admin`、`reports` 與 `imports`（須同時指定 `events`）。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態，以 `mockReports.jobs` 修改匯出的內容，以 `mockImports.addJob` 加入匯入。
 - 使用者與日誌若之後有設計稿，只需調整外觀，行為的測試可以保留。
 
 只以 mock 驗證的項目一律標示「已實作，未串接」，不可寫成完成。

@@ -79,3 +79,6 @@
 | 64 | `frontend/src/features/orders/OrderPanel.tsx` | 代為取消的確認視窗開啟期間不更新訂單。購買人在這段時間付款成功時，Admin 依「座位會釋出」的說明按下確定，實際上會全額退款 | 獨立 review 的 sub-agent 追蹤後端的取消規則，並以真正的 API 重現 | 送出前先查詢最新狀態，與確認時不同就不送出，說明原因後重新確認。仍有極小的空窗，列於 `DESIGN.md` U28 | 提交前修正 |
 | 65 | `frontend/src/features/events/eventNew.test.tsx` | 「自行輸入的分類不會被選項取代」的測試沒有作用：測試工具送出的按鍵沒有 `keyCode`，選單不會處理。實際上輸入「音樂」後按 Enter 會變成「音樂節」 | 獨立 review 的 sub-agent 在瀏覽器操作，修正時再找出測試無法重現的原因 | 選單開啟時不讓元件處理 Enter 與 Tab；測試改為送出帶有 `keyCode` 的按鍵，改壞後會失敗 | 提交前修正 |
 | 66 | `frontend/src/features/admin/EditUserModal.tsx` | 重新啟用已停用的使用者時，仍提醒「此使用者會立即登出」，但該使用者原本就無法登入 | 依現有畫面補繪設計稿時，逐一列出每個狀態而發現 | 只在使用者原本為啟用時提醒，並新增測試 | `6c8bac1` |
+| 67 | `frontend/src/features/imports/queries.ts` | 上傳沒有收到回應時，以「較新、檔名與模式相同」推測是自己剛建立的匯入，並顯示匯入成功。其他人剛好匯入同名但內容不同的檔案時，自己的檔案其實沒有上傳，發布後也無法補匯入 | 兩個獨立 review 的 sub-agent 各自重現，其中一個使用真正的 API | 移除推測，保留錯誤與檔案，由使用者重送。後端以內容判斷重複，重送不會重複匯入 | 提交前修正 |
+| 68 | `frontend/src/features/imports/ImportSection.tsx` | 上傳完成時一律將 focus 移到結果。大檔案需要數分鐘，使用者此時若正在編輯標題，輸入到一半的文字會遺失 | 獨立 review 的 sub-agent 以真正的 API 延遲上傳，同時輸入 50 個字元，只收到 22 個 | 只在 focus 位於匯入區塊內，或原本的按鈕消失時才移動 | 提交前修正 |
+| 69 | `frontend/src/features/imports/ImportSection.tsx` | 活動發布後，先前的上傳錯誤取代「活動已發布，不能再匯入座位」，要求使用者再試，但畫面上已沒有重試的按鈕 | 獨立 review 的 sub-agent 以真正的 API 重現 | 發布後一律說明不能再匯入，只另外顯示因已發布而被拒絕的錯誤 | 提交前修正 |

@@ -425,6 +425,22 @@ test('達到上限時說明原因，其中一個完成後不再顯示', async ()
   expect(await findRow('Asia/Taipei')).toHaveTextContent('等待中')
 })
 
+test('匯出由另一個裝置建立，送出時此頁還不知道，其中一個完成後同樣不再顯示已達上限', async () => {
+  const { mock } = startReports('viewer')
+  const { user } = renderApp(PAGE)
+  await screen.findByText('還沒有匯出紀錄')
+  const [job] = ['UTC', 'Asia/Tokyo', 'Asia/Seoul'].map((timezone) =>
+    mock.addJob({ created_by: VIEWER, timezone }),
+  )
+  await user.click(screen.getByRole('button', { name: '開始匯出' }))
+  await screen.findByText('已有 3 個匯出尚未完成')
+  await waitFor(() => expect(rows()).toHaveLength(3))
+  expect(screen.getByText('已有 3 個匯出尚未完成')).toBeInTheDocument()
+  if (job) mock.finish(job)
+  await buttonOf('下載', 'UTC')
+  await waitFor(() => expect(screen.queryByText('已有 3 個匯出尚未完成')).not.toBeInTheDocument())
+})
+
 test('Admin 達到上限時，其他人的匯出完成不影響說明，全部完成後才不再顯示', async () => {
   const { mock } = startReports('admin')
   const others = mock.addJob({ created_by: VIEWER })

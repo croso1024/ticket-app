@@ -25,17 +25,21 @@ export function ExportForm({ create, unfinished, onStart }: ExportFormProps) {
   const user = useUser()
   const { message } = App.useApp()
   const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE)
+  // 送出後看過的最大數量。送出時列表可能還沒載入，或不含其他裝置建立的匯出，因此不可只記錄當時的數量
+  const [peak, setPeak] = useState(0)
+  if (unfinished > peak) setPeak(unfinished)
   // 瀏覽器與後端的時區清單可能不同
   const isRejected = fieldErrors(create.error).some(({ field }) => field === 'timezone')
   // 其中一個已完成或刪除後，「已達上限」的說明就不再正確。
   // Admin 的列表包含其他人的匯出，無法得知是誰的，因此等到全部結束
   const isOutdated =
     hasCode(create.error, 'too_many_exports') &&
-    unfinished < (create.context ?? 0) &&
+    unfinished < peak &&
     (!isAdmin(user) || unfinished === 0)
 
   const start = () => {
     onStart()
+    setPeak(unfinished)
     // 前一次的結果可能與這次矛盾，例如「已開始匯出」與「已達上限」同時出現
     message.destroy(MESSAGE_KEY)
     create.mutate(timezone, {

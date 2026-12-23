@@ -38,8 +38,6 @@ export function useCreateExport(eventId: number) {
   const { queryKey } = exportListQuery(eventId)
   return useMutation({
     mutationFn: (timezone: string) => createExport(eventId, timezone),
-    // 送出時未完成的數量，用於判斷「已達上限」的說明是否仍然適用
-    onMutate: () => countUnfinished(queryClient.getQueryData(queryKey)),
     onSuccess: ({ job }) => {
       const isListed = itemsOf<ExportJob>(queryClient.getQueryData(queryKey)).some(({ id }) => id === job.id)
       return updateCursorList<ExportJob>(queryClient, queryKey, (jobs, pageIndex) =>

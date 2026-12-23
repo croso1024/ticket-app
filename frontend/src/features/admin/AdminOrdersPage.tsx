@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Button, Empty, Input, Select, Table, type TableColumnsType } from 'antd'
+import { Button, Empty, Select, Table, type TableColumnsType } from 'antd'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 
@@ -10,6 +10,7 @@ import { allOrdersQuery } from '@/features/orders/queries'
 import { ErrorNotice } from '@/shared/errors/NoticeBox'
 import { formatDateTime, formatMoney, formatSeatRows } from '@/shared/format'
 import { PageError, PageLoading } from '@/shared/PageState'
+import { SearchInput } from '@/shared/SearchInput'
 import { StatusTag } from '@/shared/StatusTag'
 import ui from '@/shared/ui.module.css'
 import { parseId } from '@/shared/useIdParam'
@@ -58,14 +59,12 @@ export function AdminOrdersPage() {
       </div>
       <div className={styles.filters}>
         <IdFilter
-          key={`event-${event.text}`}
           label="活動編號"
           value={event.text}
           isInvalid={event.id === null}
           onChange={(value) => changeId('event_id', value)}
         />
         <IdFilter
-          key={`user-${user.text}`}
           label="使用者編號"
           value={user.text}
           isInvalid={user.id === null}
@@ -102,8 +101,8 @@ interface IdFilterProps {
 function IdFilter({ label, value, isInvalid, onChange }: IdFilterProps) {
   return (
     <div>
-      <Input.Search
-        defaultValue={value}
+      <SearchInput
+        value={value}
         placeholder={label}
         aria-label={label}
         allowClear

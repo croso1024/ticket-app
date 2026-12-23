@@ -250,6 +250,20 @@ test('輸入不合法的使用者編號時，不顯示先前的結果', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('使用者編號必須是正整數')
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(requests).toEqual([''])
+  // 可直接以鍵盤修正
+  expect(screen.getByRole('searchbox', { name: '使用者編號' })).toHaveFocus()
+})
+
+test('返回前一個篩選時，輸入框的內容與結果一致', async () => {
+  const { mock } = startTicketing('admin')
+  placeOrder(mock)
+  const { user, router } = renderApp('/admin/orders')
+  await loadedRows(1)
+  await user.type(screen.getByRole('searchbox', { name: '活動編號' }), '999{Enter}')
+  await screen.findByText('沒有符合條件的訂單')
+  await act(() => router.navigate(-1))
+  await loadedRows(1)
+  expect(screen.getByRole('searchbox', { name: '活動編號' })).toHaveValue('')
 })
 
 test('改變篩選後，取得結果之前標示為載入中，且不可載入更多', async () => {

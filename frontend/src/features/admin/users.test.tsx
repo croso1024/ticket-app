@@ -51,6 +51,7 @@ test('篩選條件存放在網址，無法辨識的值視為沒有篩選', async
   await waitFor(() => expect(emails()).toEqual(['viewer@example.com']))
   await user.type(screen.getByRole('searchbox', { name: '搜尋 email' }), 'USER@{Enter}')
   expect(await screen.findByText('沒有符合條件的使用者')).toBeInTheDocument()
+  expect(screen.getByRole('searchbox', { name: '搜尋 email' })).toHaveFocus()
   expect(currentPath()).toBe('/admin/users?role=viewer&is_active=true&q=USER%40')
 })
 

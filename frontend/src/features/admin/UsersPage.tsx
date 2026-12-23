@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Button, Input, Select, Table, type TableColumnsType } from 'antd'
+import { Button, Select, Table, type TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
@@ -9,6 +9,7 @@ import { useUser } from '@/features/auth/session'
 import { ErrorNotice } from '@/shared/errors/NoticeBox'
 import { formatDateTime } from '@/shared/format'
 import { PageError, PageLoading } from '@/shared/PageState'
+import { SearchInput } from '@/shared/SearchInput'
 import { StatusTag } from '@/shared/StatusTag'
 import ui from '@/shared/ui.module.css'
 
@@ -84,9 +85,8 @@ export function UsersPage() {
     <main className={`${ui.page} ${ui.narrow}`}>
       <h1>使用者</h1>
       <div className={styles.filters}>
-        <Input.Search
-          key={filter.q ?? ''}
-          defaultValue={filter.q}
+        <SearchInput
+          value={filter.q ?? ''}
           placeholder="搜尋 email"
           aria-label="搜尋 email"
           allowClear

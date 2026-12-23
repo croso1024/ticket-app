@@ -3,7 +3,7 @@ import {
   type InfiniteData,
   type UseInfiniteQueryResult,
 } from '@tanstack/react-query'
-import { Button, Empty, Input, Segmented, Select } from 'antd'
+import { Button, Empty, Segmented, Select } from 'antd'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
@@ -12,6 +12,7 @@ import type { EventContent, Page } from '@/api/types'
 import { canCreateEvent, canManageEvent, useUser } from '@/features/auth/session'
 import { ErrorNotice } from '@/shared/errors/NoticeBox'
 import { PageError, PageLoading } from '@/shared/PageState'
+import { SearchInput } from '@/shared/SearchInput'
 import { formatDateTime, formatMoney } from '@/shared/format'
 import { clockOffset, useServerClock } from '@/shared/time/serverClock'
 import ui from '@/shared/ui.module.css'
@@ -92,19 +93,17 @@ export function EventsPage() {
           options={[...STATUSES]}
           onChange={(value: string | undefined) => change('status', value)}
         />
-        <Input.Search
+        <SearchInput
           className={styles.search}
-          key={`q-${filter.q ?? ''}`}
-          defaultValue={filter.q}
+          value={filter.q ?? ''}
           placeholder="搜尋活動標題"
           aria-label="搜尋活動標題"
           allowClear
           maxLength={200}
           onSearch={(value) => change('q', value)}
         />
-        <Input.Search
-          key={`category-${filter.category ?? ''}`}
-          defaultValue={filter.category}
+        <SearchInput
+          value={filter.category ?? ''}
           placeholder="分類，例如：演唱會"
           aria-label="分類"
           allowClear

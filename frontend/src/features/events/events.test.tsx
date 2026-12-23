@@ -36,6 +36,7 @@ test('搜尋與分類存放在網址，並由第一頁重新開始', async () =>
   await waitFor(() => expect(titles()).toEqual(['音樂劇']))
   expect(new URLSearchParams(currentPath().split('?')[1]).get('q')).toBe('音樂')
   expect(screen.getByRole('searchbox', { name: '分類' })).toHaveValue('戲劇')
+  expect(screen.getByRole('searchbox', { name: '搜尋活動標題' })).toHaveFocus()
 })
 
 test('依網址的排序，無法辨識時使用預設值', async () => {

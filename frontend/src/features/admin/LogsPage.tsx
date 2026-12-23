@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Button, Empty, Input, Table, type TableColumnsType } from 'antd'
+import { Button, Empty, Table, type TableColumnsType } from 'antd'
 import { Link, useSearchParams } from 'react-router'
 
 import { fieldErrors } from '@/api/errors'
@@ -7,6 +7,7 @@ import type { LogEntry } from '@/api/types'
 import { ErrorNotice } from '@/shared/errors/NoticeBox'
 import { formatLogTime } from '@/shared/format'
 import { PageLoading } from '@/shared/PageState'
+import { SearchInput } from '@/shared/SearchInput'
 import { StatusTag, type TagColor } from '@/shared/StatusTag'
 import ui from '@/shared/ui.module.css'
 
@@ -41,9 +42,8 @@ export function LogsPage() {
     <main className={ui.page}>
       <h1>日誌查詢</h1>
       <div>
-        <Input.Search
-          key={requestId}
-          defaultValue={requestId}
+        <SearchInput
+          value={requestId}
           placeholder="錯誤訊息或 X-Request-ID 標頭的編號"
           aria-label="請求編號"
           enterButton="查詢"

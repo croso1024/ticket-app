@@ -88,3 +88,4 @@
 | 73 | `frontend/src/features/events/editor/EditorNoticeBox.tsx` | 編輯衝突後套用完原本的輸入，提示仍寫「目前顯示的是最新的內容」，但表單其實是尚未儲存的輸入 | 驗收的 sub-agent 以真正的 API 走完流程並檢查截圖 | 有尚未儲存的變更時改用另一段說明 | `8f9e862` |
 | 74 | `frontend/src/features/events/PurchasePanel.tsx` | 切換到系統配位後，仍顯示先前自選的座位「剛被其他人鎖定，請重新選擇」，且無法消除 | 驗收的 sub-agent 以兩位買家同時購票 | 只在自己選位時顯示 | `1b64847` |
 | 75 | `frontend/src/features/events/eventNew.test.tsx` | 測試逐字輸入整個表單，每個字都重新繪製，單獨執行時正常，但與後端的測試及其他工作同時執行時超過 15 秒而失敗，並影響之後的測試 | 以一行指令執行全部測試時失敗 10 項 | 改為貼上，並放寬時間上限 | `fd44823` |
+| 76 | `backend/tests/integration/test_query_plans.py` | 多個測試先對清空的資料表執行 `VACUUM ANALYZE`，再寫入資料，以為統計代表「沒有資料」。PostgreSQL 對空的資料表執行 ANALYZE 會保留先前的統計，因此結果由之前的測試與 autovacuum 決定。相同的錯誤先前在指標的測試修正過，當時只寫在該處的註解，沒有檢查其他測試；`payments` 則從未更新統計，掩蓋了開賣初期會讀過所有處理中付款的情況 | 執行全部測試時 `test_alert_list` 失敗 2 項。之後在每個測試之前刻意留下 4 種舊統計，另外找出日誌、匯出與付款輪詢共 3 項 | 更新統計之前一律先寫入開賣前的資料，並以相同的 4 種舊統計確認讀取的 block 數都相同，移除索引後仍會失敗。付款輪詢的限制記錄於 `docs/PLAN.md`「待觀察」 | `a7b1fbf` |

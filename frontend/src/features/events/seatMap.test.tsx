@@ -94,7 +94,7 @@ test('滑鼠移到座位上時顯示名稱、狀態與票價', async () => {
 
 test('已選取的座位被其他人鎖定時，取消選取並說明', async () => {
   const { mock } = startTicketing()
-  renderApp('/events/1')
+  const { user } = renderApp('/events/1')
   await isLive()
   await click(mock, 1)
   await click(mock, 2)
@@ -102,6 +102,11 @@ test('已選取的座位被其他人鎖定時，取消選取並說明', async ()
   takeSeats(mock, [2])
   expect(await screen.findByText('A 區 1 排 2 號已取消選取，請重新選擇。')).toBeInTheDocument()
   expect(await lockButton(1)).toBeEnabled()
+  // 系統配位與選取的座位無關
+  await user.click(screen.getByRole('button', { name: '系統配位' }))
+  expect(screen.queryByText(/已取消選取/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '自己選位' }))
+  expect(screen.getByText(/已取消選取/)).toBeInTheDocument()
   // 之後釋出也不會自動選回
   takeSeats(mock, [2], 'available')
   await screen.findByText('可購買 10，鎖定中 0')

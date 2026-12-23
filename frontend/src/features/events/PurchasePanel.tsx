@@ -146,8 +146,9 @@ function OrderForm(props: PurchasePanelProps) {
         ? { seat_ids: [...picks.picked] }
         : { zone_code: zone.zone_code, quantity: autoCount },
     )
-  // 下單失敗的說明已包含被鎖定的座位時，不重複顯示
-  const lostNames = placement.error ? [] : namesOf(picks.lost, seatNames)
+  // 系統配位不使用選取的座位；下單失敗的說明已包含被鎖定的座位時，不重複顯示
+  const showsLost = mode === 'pick' && !placement.error
+  const lostNames = showsLost ? namesOf(picks.lost, seatNames) : []
 
   return (
     <>

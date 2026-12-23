@@ -148,6 +148,30 @@ test('後端的欄位錯誤對應到送出時的區域，沒有對應欄位的�
   expect(remaining).toHaveAccessibleDescription('必須是整數')
 })
 
+// 必須逐字輸入，不可改用貼上：每個字輸入後都會重新繪製與轉換格式
+test('可逐字輸入多個字的區域代碼與 5 位數以上的票價', async () => {
+  startTicketing()
+  const { user } = await openForm()
+  const price = screen.getByRole('spinbutton', { name: '第 1 個區域的票價' })
+  await user.type(field('第 1 個區域的代碼'), 'VIP')
+  await user.type(price, '1280000')
+  expect(field('第 1 個區域的代碼')).toHaveValue('VIP')
+  expect(price).toHaveValue('1,280,000')
+  await submit(user)
+  expect(field('標題')).toHaveAccessibleDescription('請輸入標題')
+  expect(price).not.toHaveAccessibleDescription()
+})
+
+test('票價接受全形的數字與逗號', async () => {
+  startTicketing()
+  const { user } = await openForm()
+  const price = screen.getByRole('spinbutton', { name: '第 1 個區域的票價' })
+  await paste(user, price, '２，８００')
+  await submit(user)
+  expect(price).toHaveValue('2,800')
+  expect(price).not.toHaveAccessibleDescription()
+})
+
 test('快速連點只建立一筆', async () => {
   startTicketing()
   const sent = recordRequests('POST')

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -404,6 +404,33 @@ test('已有相同的未完成匯出時標示該 job，不多出一筆', async (
   expect(rows()).toHaveLength(3)
 })
 
+test('得到既有的匯出時，重新取得列表之前也不重複列出', async () => {
+  const { mock } = startReports()
+  mock.addJob()
+  const { user } = renderApp(PAGE)
+  await waitFor(() => expect(rows()).toHaveLength(1))
+  server.use(http.get(api('/events/1/exports'), () => delay('infinite')))
+  await user.click(screen.getByRole('button', { name: '開始匯出' }))
+  await screen.findByText(/相同的匯出尚未完成/)
+  expect(rows()).toHaveLength(1)
+})
+
+test('切換到另一場活動時，不保留前一場活動的錯誤', async () => {
+  const { ticketing } = startReports()
+  ticketing.addEvent({ id: 2, title: '另一場' }, [regularZone('A', 1, 1, 1)])
+  server.use(http.post(api('/events/1/exports'), () => errorResponse(503, 'service_unavailable')))
+  // 先開啟活動 2，切換時才會直接使用快取
+  const { user, router } = renderApp('/events/2/reports')
+  await screen.findByText('另一場，活動編號 2')
+  await act(() => router.navigate(PAGE))
+  await screen.findByText(/活動編號 1$/)
+  await user.click(screen.getByRole('button', { name: '開始匯出' }))
+  await screen.findByText('系統暫時無法使用')
+  await act(() => router.navigate('/events/2/reports'))
+  await screen.findByText('另一場，活動編號 2')
+  expect(screen.queryByText('系統暫時無法使用')).not.toBeInTheDocument()
+})
+
 test('達到上限時說明原因，其中一個完成後不再顯示', async () => {
   const { mock } = startReports('viewer')
   const job = mock.addJob({ created_by: VIEWER, timezone: 'UTC' })
@@ -708,6 +735,21 @@ test('確認視窗開啟期間完成時，改為已結束的說明', async () =>
   await screen.findByRole('button', { name: '停止並刪除' })
   mock.finish(job)
   expect(await screen.findByRole('button', { name: '刪除報表' })).toBeInTheDocument()
+})
+
+test('刪除已完成但沒有收到回應時，列表仍會更新', async () => {
+  const { mock } = startReports()
+  const job = mock.addJob(READY)
+  server.use(
+    http.delete(api('/events/:id/exports/:job'), () => {
+      mock.remove(job.id)
+      return HttpResponse.error()
+    }),
+  )
+  const { user } = renderApp(PAGE)
+  await user.click(await buttonOf('刪除'))
+  await user.click(await screen.findByRole('button', { name: '刪除報表' }))
+  expect(await screen.findByText('還沒有匯出紀錄')).toBeInTheDocument()
 })
 
 test('已被其他人刪除時視為成功', async () => {

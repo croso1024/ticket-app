@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 
 import { MOCK_USERS } from '@/mocks/auth'
@@ -8,6 +8,8 @@ import { api, errorResponse } from '@/mocks/http'
 import { renderApp } from '@/test/renderApp'
 import { server } from '@/test/server'
 import { fromNow, placeOrder, startTicketing } from '@/test/ticketing'
+
+import { orderQuery } from './queries'
 
 const payButton = () => screen.findByRole('button', { name: /付款 NT\$10,080/ })
 
@@ -52,6 +54,38 @@ test('取消前須再次確認，可選擇保留', async () => {
   await confirmCancel(user)
   expect(await screen.findByRole('heading', { name: '訂單已取消' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '重新選位' })).toHaveAttribute('href', '/events/1')
+})
+
+test('取消之前送出的查詢較晚回應時，不會覆蓋取消的結果', async () => {
+  const { mock } = startTicketing()
+  const { id } = placeOrder(mock)
+  const { user, queryClient } = renderApp(`/orders/${id}`)
+  await user.click(await screen.findByRole('button', { name: '取消訂單' }))
+  const { queryKey } = orderQuery(id)
+  const pending = queryClient.getQueryData(queryKey)
+  let respond: () => void = () => undefined
+  let isSent = false
+  const isReleased = new Promise<void>((done) => (respond = done))
+  server.use(
+    http.get(
+      api('/orders/:id'),
+      async () => {
+        isSent = true
+        await isReleased
+        return HttpResponse.json(pending)
+      },
+      { once: true },
+    ),
+  )
+  act(() => void queryClient.invalidateQueries({ queryKey }))
+  await waitFor(() => expect(isSent).toBe(true))
+  await confirmCancel(user)
+  await screen.findByRole('heading', { name: '訂單已取消' })
+  await act(async () => {
+    respond()
+    await delay(200)
+  })
+  expect(screen.getByRole('heading', { name: '訂單已取消' })).toBeInTheDocument()
 })
 
 test('倒數歸零後顯示確認中，由後端回覆是否逾時', async () => {

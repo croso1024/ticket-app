@@ -537,6 +537,16 @@ async function payFor(mock: ReturnType<typeof startTicketing>['mock'], id: numbe
   await waitFor(() => expect(mock.getOrder(buyer, id).status).toBe('paid'))
 }
 
+test('Admin 自己已付款的訂單，售票結束後仍可取消', async () => {
+  const { mock } = startTicketing('admin')
+  const order = placeOrder(mock, 1, 'A', admin)
+  mock.startPayment(admin, order.id)
+  await waitFor(() => expect(mock.getOrder(admin, order.id).status).toBe('paid'))
+  mock.endSale(1)
+  renderApp(`/orders/${order.id}`)
+  expect(await screen.findByRole('button', { name: '取消並退款' })).toBeEnabled()
+})
+
 test('代為取消未付款的訂單，須再次確認，可選擇保留', async () => {
   const { mock } = startTicketing('admin')
   const order = placeOrder(mock)

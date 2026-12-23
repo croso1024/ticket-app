@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 
 import { MOCK_USERS } from '@/mocks/auth'
@@ -84,13 +84,16 @@ test('開賣時間到達時自動開放，不需重新整理', async () => {
   renderApp('/events/2')
   expect(await screen.findByRole('heading', { name: '距離開賣' })).toBeInTheDocument()
   let requests = 0
-  server.events.on('request:start', ({ request }) => {
-    if (request.url.endsWith('/events/2')) requests += 1
-  })
+  // 不回應，確認不需等待後端就會開放（U1）
+  server.use(
+    http.get(api('/events/2'), () => {
+      requests += 1
+      return delay('infinite')
+    }),
+  )
   expect(await screen.findByRole('button', { name: '系統配位' })).toBeEnabled()
   // 隨後在 2 秒內重新取得活動（U1）
   await waitFor(() => expect(requests).toBe(1))
-  server.events.removeAllListeners()
 })
 
 test('電腦的時鐘不準時，以伺服器時間判斷是否開賣', async () => {

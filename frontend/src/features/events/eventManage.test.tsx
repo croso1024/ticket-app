@@ -135,6 +135,22 @@ test('原有的秒數沒有顯示，沒有修改時不送出，修改後以畫�
   })
 })
 
+test('由日曆選擇日期時，不沿用沒有顯示的秒數', async () => {
+  startDraft()
+  const sent = recordRequests('PATCH')
+  const { user } = await openManager()
+  await user.click(field('售票結束時間'))
+  await user.click(await screen.findByTitle('2040-01-21'))
+  await user.click(field('標題'))
+  expect(field('售票結束時間')).toHaveValue('2040-01-21 18:00')
+  await save(user)
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]?.body).toEqual({
+    version: 1,
+    sale_ends_at: new Date(2040, 0, 21, 18, 0).toISOString(),
+  })
+})
+
 test('票價無法解析時保留輸入並提示，不送出先前輸入的部分數字', async () => {
   startDraft()
   const sent = recordRequests('PATCH')
@@ -626,6 +642,20 @@ test('無法取得座位數時不可發布，也不顯示為沒有座位', async
   expect(within(element).getByRole('button', { name: '發布活動' })).toBeEnabled()
 })
 
+test('再次開啟發布視窗時，重新取得座位數之前不可發布，也不顯示先前的座位數', async () => {
+  startDraft()
+  const { user } = await openManager()
+  const first = await openDialog(user, '發布活動')
+  await waitFor(() => expect(first.element).toHaveTextContent('目前共 13 個座位'))
+  await user.click(within(first.element).getByRole('button', { name: '返回編輯' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  server.use(http.get(api('/events/2/seats/layout'), () => delay('infinite')))
+  const { element } = await openDialog(user, '發布活動')
+  expect(element).toHaveTextContent('正在取得目前的座位數')
+  expect(within(element).getByRole('button', { name: '發布活動' })).toBeDisabled()
+})
+
 test('視窗開啟期間對方修改了活動：不發布，查看最新版本後才能再次發布', async () => {
   const { mock } = startDraft()
   const sent = recordRequests('POST')
@@ -781,6 +811,39 @@ test('發布其實已成功但沒有收到回應時，關閉視窗後顯示為�
   await waitFor(() => expect(screen.getByRole('heading', { name: '新年爵士夜' })).toHaveFocus())
 })
 
+test('發布之前送出的查詢較晚回應時，不會覆蓋發布的結果', async () => {
+  startDraft()
+  const { user, queryClient } = await openManager()
+  const { queryKey } = eventQuery(2)
+  const draft = queryClient.getQueryData(queryKey)
+  let respond: () => void = () => undefined
+  let isSent = false
+  const isReleased = new Promise<void>((done) => (respond = done))
+  server.use(
+    http.get(
+      api('/events/2'),
+      async () => {
+        isSent = true
+        await isReleased
+        return HttpResponse.json(draft)
+      },
+      { once: true },
+    ),
+  )
+  act(() => void queryClient.invalidateQueries({ queryKey }))
+  await waitFor(() => expect(isSent).toBe(true))
+  const { element, confirm } = await openDialog(user, '發布活動')
+  await waitFor(() => expect(element).toHaveTextContent('目前共'))
+  await confirm()
+  await screen.findByText('活動已發布，不能再匯入座位。')
+  await act(async () => {
+    respond()
+    await delay(200)
+  })
+  expect(screen.getByText('活動已發布，不能再匯入座位。')).toBeInTheDocument()
+  expect(queryClient.getQueryData(queryKey)).toMatchObject({ status: 'published' })
+})
+
 // ---- 刪除 ----
 
 test('刪除後回到我的活動，不再查詢已刪除的活動', async () => {
@@ -903,8 +966,12 @@ test('Admin 可管理他人的草稿，返回時為所有活動', async () => {
 test('他人已發布的活動沒有管理權限，他人的草稿視為不存在', async () => {
   const { mock } = startDraft()
   mock.addEvent({ id: 3, status: 'draft' }, [regularZone('A', 1, 1, 1)])
+  const sent = recordRequests('GET')
   const { router } = renderApp('/events/1/manage')
   expect(await screen.findByText('沒有權限執行此操作')).toBeInTheDocument()
+  // 匯入區塊失敗時也顯示相同的文字，因此另外確認沒有表單，也沒有查詢匯入紀錄
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(sent.map(({ path }) => path)).toEqual(['/auth/me', '/events/1'])
   await act(() => router.navigate('/events/3/manage'))
   expect(await screen.findByText('找不到這個頁面')).toBeInTheDocument()
   await act(() => router.navigate('/events/abc/manage'))
@@ -951,6 +1018,11 @@ test('有未儲存的變更時，離開前先確認；重新整理由瀏覽器�
   await user.click(button('查看活動頁'))
   await user.click(await screen.findByRole('button', { name: '捨棄並離開' }))
   await waitFor(() => expect(currentPath()).toBe('/events/2'))
+
+  // 已沒有會遺失的內容，可以直接登出
+  const reloadAt = vi.spyOn(navigation, 'reloadAt').mockReturnValue()
+  await user.click(button('登出'))
+  await waitFor(() => expect(reloadAt).toHaveBeenCalledWith('/login'))
 })
 
 test('有未儲存的變更時，登出前先確認', async () => {
@@ -962,6 +1034,7 @@ test('有未儲存的變更時，登出前先確認', async () => {
   await user.type(field('標題'), 'x')
   await user.click(button('登出'))
   await user.click(await screen.findByRole('button', { name: '繼續編輯' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   // 仍在登入中，可以繼續儲存
   expect(sent).toEqual([])
   expect(field('標題')).toHaveValue('新年爵士夜x')

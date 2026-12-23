@@ -1,0 +1,53 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.filters > * {
+  flex: 1 1 180px;
+}
+
+.filters > :last-child {
+  flex: 2 1 380px;
+}
+
+.error {
+  color: #c4210f;
+}
+
+.table {
+  overflow: hidden;
+  border: 1px solid #dde1e8;
+  border-radius: 6px;
+}
+
+/* Ant Design 會將每一列的標題加上底色與粗體 */
+.table tbody th {
+  background: #fff !important;
+  font-weight: 400 !important;
+}
+
+.table tbody > tr:last-child > * {
+  border-bottom: 0 !important;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.lines a {
+  font-weight: 600;
+}
+
+.status {
+  gap: 3px;
+}
+
+.more {
+  align-self: center;
+}

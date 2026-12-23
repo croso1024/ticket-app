@@ -12,8 +12,8 @@ import ui from '@/shared/ui.module.css'
 
 import styles from './OrderPanel.module.css'
 import { orderScene, stateOf } from './orderState'
-import { useCancelOrder, useStartPayment } from './queries'
-import { cancelQuestion, sceneView } from './sceneView'
+import { PAYMENT_COMPLETED, useCancelOrder, useRefreshOrder, useStartPayment } from './queries'
+import { adminCancelQuestion, adminSceneView, cancelQuestion, sceneView } from './sceneView'
 
 const ICONS = {
   clock: 'M12 6.5v6l3.6 2.2',
@@ -26,19 +26,33 @@ const ICONS = {
 export function OrderPanel({ order, offset }: { order: Order; offset: number }) {
   const user = useUser()
   const payment = useStartPayment(order.id)
-  const cancellation = useCancelOrder(order.id)
+  const refreshOrder = useRefreshOrder(order.id)
   const [isAsking, setIsAsking] = useState(false)
   const scene = useServerClock(offset, (now) => orderScene(order, now))
 
-  const view = sceneView(scene, order)
+  // 只有 Admin 能看到他人的訂單
+  const isOwn = order.user.id === user.id
+  const cancellation = useCancelOrder(order.id, isOwn)
+  const view = isOwn ? sceneView(scene, order) : adminSceneView(scene, order)
   const isBusy = payment.isPending || cancellation.isPending
-  // 後端只允許本人付款；Admin 可查看並取消他人的訂單
-  const canPay = (scene === 'pending' || scene === 'failed') && order.user.id === user.id
-  const question = cancelQuestion(scene, order, isAdmin(user))
-  const isOver = order.status === 'expired' || order.status === 'cancelled'
+  const canPay = (scene === 'pending' || scene === 'failed') && isOwn
+  const question = isOwn
+    ? cancelQuestion(scene, order, isAdmin(user))
+    : adminCancelQuestion(scene, order)
+  const cancelText = order.status === 'paid' ? '取消並退款' : isOwn ? '取消訂單' : '取消'
+  const canReselect = isOwn && (order.status === 'expired' || order.status === 'cancelled')
+
+  // 不可取消時結束確認，否則付款結果出來後會自動出現退款的確認
+  if (!isOwn && isAsking && question === null) setIsAsking(false)
+
+  const ask = () => {
+    setIsAsking(true)
+    // 等待付款時不會定時更新，購買人可能已經付款，確認的內容因此不同
+    if (!isOwn) refreshOrder()
+  }
 
   return (
-    <section className={`${ui.card} ${styles.panel}`}>
+    <section className={`${ui.card} ${styles.panel} ${isOwn ? '' : styles.others}`}>
       <div className={styles.title} role="status">
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="11" fill={view.color} />
@@ -61,10 +75,12 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
         </div>
       )}
       <p className={styles.body}>{view.body}</p>
-      <ActionError action={payment.error ? payment : cancellation} order={order} />
+      <ActionError action={payment.error ? payment : cancellation} order={order} isOwn={isOwn} />
       <div className={styles.actions}>
         {question && isAsking ? (
           <CancelConfirmation
+            // 確認的內容改變時，重新延遲後才可按下
+            key={question}
             question={question}
             isPending={cancellation.isPending}
             onConfirm={() => {
@@ -90,8 +106,8 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
               </Button>
             )}
             {question && (
-              <Button size="large" disabled={isBusy} onClick={() => setIsAsking(true)}>
-                {order.status === 'paid' ? '取消並退款' : '取消訂單'}
+              <Button size="large" disabled={isBusy} onClick={ask}>
+                {isOwn ? cancelText : `代為${cancelText}`}
               </Button>
             )}
           </>
@@ -101,7 +117,7 @@ export function OrderPanel({ order, offset }: { order: Order; offset: number }) 
             {view.lockedText}
           </Button>
         )}
-        {isOver && (
+        {canReselect && (
           <Link to={`/events/${order.event.id}`}>
             <Button size="large">重新選位</Button>
           </Link>
@@ -166,8 +182,8 @@ function HoldTimer({ order, offset }: { order: Order; offset: number }) {
 
 interface FailedAction {
   error: Error | null
-  /** 送出時的狀態。 */
-  variables: string | undefined
+  /** 送出時畫面上的訂單。 */
+  variables: Order | undefined
 }
 
 const STATUS_NAMES: Record<OrderStatus, string> = {
@@ -178,10 +194,24 @@ const STATUS_NAMES: Record<OrderStatus, string> = {
   expired: '逾時',
 }
 
+interface ActionErrorProps {
+  action: FailedAction
+  order: Order
+  isOwn: boolean
+}
+
+/** 購買人同時進行的操作，使代為取消沒有執行。之後狀態可能再改變，因此只說明當時的原因。 */
+const NOT_CANCELLED: Record<string, string> = {
+  [PAYMENT_COMPLETED]: '購買人剛才已完成付款，取消時需要全額退款。',
+  payment_in_progress: '購買人剛才開始付款，等待付款結果期間無法取消。',
+  order_expired: '訂單的保留時間剛才已到，不需要取消。',
+}
+
 /** 操作失敗後已重新取得訂單，因此以最新的狀態決定要顯示的內容。 */
-function ActionError({ action, order }: { action: FailedAction; order: Order }) {
-  const { error } = action
-  if (error === null) return null
+function ActionError({ action, order, isOwn }: ActionErrorProps) {
+  const { error, variables: shown } = action
+  if (error === null || shown === undefined) return null
+  const isUpdated = stateOf(shown) !== stateOf(order)
   if (hasCode(error, 'order_state_conflict')) {
     if (error.details.status !== order.status) return null
     const status = STATUS_NAMES[order.status]
@@ -195,8 +225,20 @@ function ActionError({ action, order }: { action: FailedAction; order: Order }) 
       />
     )
   }
+  if (!isOwn && hasCode(error, ...Object.keys(NOT_CANCELLED))) {
+    if (order.status === 'cancelled') return null
+    return (
+      <NoticeBox
+        notice={{
+          tone: 'warning',
+          title: '這次沒有取消訂單',
+          body: `${NOT_CANCELLED[error.code]}${isUpdated ? '畫面已更新為最新狀態。' : '正在取得最新的狀態，請稍候。'}`,
+        }}
+      />
+    )
+  }
   // 訂單已經改變時，由面板說明目前的狀態。例如付款已送達但沒有收到回應，不可再顯示連線失敗
-  if (action.variables !== stateOf(order)) return null
+  if (isUpdated) return null
   if (hasCode(error, 'order_expired', 'payment_in_progress')) {
     return (
       <NoticeBox
@@ -204,7 +246,7 @@ function ActionError({ action, order }: { action: FailedAction; order: Order }) 
       />
     )
   }
-  if (hasCode(error, 'cancellation_not_allowed')) {
+  if (isOwn && hasCode(error, 'cancellation_not_allowed')) {
     return (
       <NoticeBox
         notice={{

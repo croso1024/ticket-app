@@ -4,13 +4,19 @@
 統計，再寫入大量資料，並以實際讀取的 block 數判斷，而不是只確認索引存在。
 """
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import text
 
+from app.modules.auth.roles import Role
+from app.modules.auth.service import User
+from app.modules.events import queries as event_queries
+from app.modules.events.queries import EventFilters
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
+from app.modules.realtime import numbering, seat_maps
 from app.modules.reports import jobs as export_jobs
 from app.modules.reports import service as export_service
 from app.modules.seat_import import active
@@ -231,3 +237,105 @@ async def test_reading_one_batch_of_orders(api, sql, rush):
     # 每筆約需 10 個 block：買家、明細、座位與付款的索引及資料
     assert small <= 100 * 20
     assert large <= 1000 * 20
+
+
+async def add_seat_events(sql, event_id: int, count: int, *, numbered: bool) -> None:
+    await sql.execute(
+        """
+        INSERT INTO seat_events (event_id, seq, seat_id, status, seat_version)
+        SELECT $1, CASE WHEN $3 THEN number END, number, 'held', 2
+        FROM generate_series(1, $2::int) AS number
+        """,
+        event_id,
+        count,
+        numbered,
+    )
+
+
+@pytest.fixture
+async def seat_event_history(sql) -> int:
+    """統計更新後，兩場活動各累積大量已編號的事件，其中一場有少量尚未編號。"""
+    await sql.execute("VACUUM ANALYZE seat_events")
+    for event_id in (1, 2):
+        await add_seat_events(sql, event_id, ROWS, numbered=True)
+    await add_seat_events(sql, 2, 5, numbered=False)
+    return 2
+
+
+async def test_polling_for_events_to_number(api, seat_event_history):
+    """每 0.1 秒執行一次，不可讀過已編號的事件。"""
+    assert await blocks_read(api, numbering.LIST_PENDING_EVENTS, {}) <= MAX_BLOCKS
+
+
+async def test_polling_does_not_read_the_whole_backlog(api, sql):
+    """worker 停止一段時間後，只列出活動，不可讀過所有積壓的事件。"""
+    await sql.execute("VACUUM ANALYZE seat_events")
+    for event_id in (1, 2):
+        await add_seat_events(sql, event_id, ROWS, numbered=False)
+    assert await blocks_read(api, numbering.LIST_PENDING_EVENTS, {}) <= MAX_BLOCKS
+
+
+async def test_numbering_a_batch(api, sql, seat_event_history):
+    """成本只隨這一批的筆數增加，不隨累積的事件增加。"""
+    parameters = {"event_id": seat_event_history, "limit": 5}
+    # 每筆都要更新資料與三個索引
+    assert await blocks_read(api, numbering.NUMBER_BATCH, parameters) <= 3 * MAX_BLOCKS
+
+
+async def test_seat_status_does_not_read_past_events(api, seat_event_history):
+    """開賣後事件持續累積，取得序號的成本不可隨之增加。這場活動沒有座位。"""
+    parameters = {"event_id": seat_event_history}
+    assert await blocks_read(api, seat_maps.SELECT_STATUS, parameters) <= MAX_BLOCKS
+
+
+@pytest.fixture
+async def many_events(sql, owner):
+    """統計更新後才由其他人建立大量活動，自己的活動只有最舊的 3 個。回傳最舊的建立時間。"""
+    other_id = await sql.fetchval(
+        "INSERT INTO users (email, password_hash, role)"
+        " VALUES ('other@example.com', 'unused', 'user') RETURNING id"
+    )
+    insert = """
+        INSERT INTO events (created_by, title, description, category, venue, status,
+                            created_at, sale_starts_at, sale_ends_at)
+        SELECT $1, '活動', repeat('內容', 50), '演唱會', '範例體育館', 'published',
+               now() + (number + $3::int) * interval '1 minute',
+               now() + (number + $3::int) * interval '1 minute', now() + interval '1 year'
+        FROM generate_series(1, $2::int) AS number
+    """
+    await sql.execute(insert, owner.user.id, 3, 0)
+    await sql.execute("VACUUM ANALYZE events")
+    await sql.execute(insert, other_id, ROWS, 3)
+    return await sql.fetchval("SELECT min(created_at) FROM events")
+
+
+@pytest.mark.parametrize("sort", ["-created_at", "created_at", "sale_starts_at", "-sale_starts_at"])
+@pytest.mark.parametrize("role", Role)
+@pytest.mark.parametrize("page", ["first", "middle"])
+async def test_event_list_reads_only_one_page(api, owner, many_events, sort, role, page):
+    """後面的頁也不可讀過前面的活動，否則翻得越後面越慢。"""
+    middle = (many_events + timedelta(minutes=ROWS // 2), ROWS // 2)
+    query, parameters = event_queries.build_list_query(
+        User(id=owner.user.id, email=owner.user.email, role=role),
+        EventFilters(),
+        sort=sort,
+        limit=21,
+        after=middle if page == "middle" else None,
+        server_time=many_events,
+    )
+    # 每筆都要取得區域，因此上限較高
+    assert await blocks_read(api, query, parameters) <= 2 * MAX_BLOCKS
+
+
+async def test_own_events_among_many_others(api, sql, owner, many_events):
+    """活動由人逐一建立，不會在一分鐘內大量增加，因此這裡先更新統計。"""
+    await sql.execute("ANALYZE events")
+    query, parameters = event_queries.build_list_query(
+        owner.user,
+        EventFilters(created_by=owner.user.id),
+        sort="-created_at",
+        limit=21,
+        after=None,
+        server_time=many_events,
+    )
+    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS

@@ -104,6 +104,14 @@ CORRUPTIONS = {
     "訂單與付款的狀態不符": "UPDATE payments SET status = 'failed'",
     "訂單沒有對應的 idempotency key": "DELETE FROM idempotency_keys",
     "座位的變更與座位事件不符": "UPDATE seats SET version = version + 1 WHERE seat_number = 3",
+    "座位事件的序號不連續": "UPDATE seat_events SET seq = id + 1",
+    "同一座位的事件，序號與變更的順序不同": """
+        UPDATE seat_events SET seq = reversed.seq
+        FROM (
+            SELECT id, row_number() OVER (ORDER BY id DESC) AS seq FROM seat_events
+        ) AS reversed
+        WHERE seat_events.id = reversed.id
+    """,
 }
 
 

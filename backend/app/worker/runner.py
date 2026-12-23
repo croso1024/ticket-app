@@ -30,10 +30,10 @@ class WorkerTask:
 
 
 class ClaimedItem(Protocol):
-    """領取的一筆工作。`request_id` 為建立此工作的請求（M13）。"""
+    """領取的一筆工作。`request_id` 為建立此工作的請求（M13），不屬於單一請求時為 None。"""
 
     @property
-    def request_id(self) -> str: ...
+    def request_id(self) -> str | None: ...
 
 
 async def process_each[Item: ClaimedItem](

@@ -1,6 +1,8 @@
 """組合 API 應用程式。"""
 
-from collections.abc import AsyncIterator
+import asyncio
+import signal
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,14 +13,20 @@ from app.api.middleware import RequestContextMiddleware
 from app.api.origin import OriginMiddleware
 from app.api.responses import install_error_handlers
 from app.core.config import ApiSettings
+from app.core.database import Database
 from app.modules.auth.router import router as auth_router
+from app.modules.events.router import admin_router as admin_events_router
 from app.modules.events.router import router as events_router
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
+from app.modules.realtime.hub import SeatEventHub
+from app.modules.realtime.router import router as seats_router
+from app.modules.realtime.seat_maps import SeatMaps
 from app.modules.reports.router import router as exports_router
 from app.modules.seat_import.router import router as imports_router
-from app.runtime import capture_library_logs, create_runtime
+from app.runtime import Runtime, capture_library_logs, create_runtime
+from app.worker.runner import WorkerTask, run_tasks
 
 API_PREFIX = "/api/v1"
 
@@ -34,7 +42,19 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
             if capture_logs:
                 capture_library_logs(runtime.logs)
             app.state.runtime = runtime
-            yield
+            app.state.seat_maps = SeatMaps(runtime.db)
+            # 專用的一條連線。與其他請求共用連線池時，搶票的尖峰會讓座位圖停止更新
+            realtime_db = Database(
+                settings.database_url.get_secret_value(),
+                application_name="api-realtime",
+                pool_size=1,
+            )
+            hub = app.state.seat_event_hub = SeatEventHub(realtime_db, settings)
+            try:
+                async with _running_in_background(runtime, hub.tasks()):
+                    yield
+            finally:
+                await realtime_db.close()
 
     app = FastAPI(
         title="搶票平台 API",
@@ -51,6 +71,8 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
     for router in (
         auth_router,
         events_router,
+        admin_events_router,
+        seats_router,
         imports_router,
         orders_router,
         admin_orders_router,
@@ -69,3 +91,25 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
         unlogged_paths=frozenset({f"{API_PREFIX}/health"}),
     )
     return app
+
+
+@asynccontextmanager
+async def _running_in_background(
+    runtime: Runtime, tasks: Sequence[WorkerTask]
+) -> AsyncIterator[None]:
+    """服務期間持續執行 `tasks`。單次失敗會自行重試；迴圈意外結束時停止整個程序，由 Docker 重啟。"""
+    stop = asyncio.Event()
+    is_stopping = False
+
+    def stop_process(_: asyncio.Task[None]) -> None:
+        if not is_stopping:
+            signal.raise_signal(signal.SIGTERM)
+
+    running = asyncio.create_task(run_tasks(runtime, tasks, stop))
+    running.add_done_callback(stop_process)
+    try:
+        yield
+    finally:
+        is_stopping = True
+        stop.set()
+        await running

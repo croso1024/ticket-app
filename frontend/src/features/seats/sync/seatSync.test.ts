@@ -43,7 +43,13 @@ const seats = (from_seq: number, to_seq: number, ...changes: SeatState[]) => ({
   to_seq,
   changes,
 })
-const heartbeat = (seq: number, delayed = false) => ({ type: 'heartbeat', seq, delayed })
+/** `transit` 為由送出到收到的時間差，包含兩端時鐘的差異。 */
+const heartbeat = (seq: number, delayed = false, transit = 0) => ({
+  type: 'heartbeat',
+  seq,
+  delayed,
+  sent_at: new Date(Date.now() - transit).toISOString(),
+})
 
 /** 完成最後一次取得座位狀態的請求。 */
 async function respond(seq: number, ...states: SeatState[]) {
@@ -287,6 +293,36 @@ test('超過 15 秒沒有任何訊息時主動重新連線', async () => {
   streams[0]?.send(seats(101, 101, seat(1, 'sold', 9)))
   streams[0]?.handlers.onClose(1006)
   expect([streams.length, seatStatus(1)]).toEqual([2, 'available'])
+})
+
+test('訊息在途中積壓超過 5 秒時重新連線，捨棄較舊的內容', async () => {
+  await goLive()
+  stream().send(heartbeat(100, false, 200))
+  // 積壓逐漸增加，期間持續收到訊息，因此其他檢查都不會發現
+  await vi.advanceTimersByTimeAsync(5000)
+  stream().send(heartbeat(100, false, 5200))
+  expect(status()).toBe('live')
+  await vi.advanceTimersByTimeAsync(5000)
+  stream().send(heartbeat(100, false, 5201))
+  expect([status(), streams[0]?.isClosed]).toEqual(['reconnecting', true])
+  // 新的連線重新計算，不沿用先前的基準
+  await vi.advanceTimersByTimeAsync(500)
+  stream().handlers.onOpen()
+  await respond(100, seat(1, 'available', 1))
+  stream().send(heartbeat(100, false, 9000))
+  expect([streams.length, status()]).toEqual([2, 'live'])
+})
+
+test.each([
+  ['快', -3_600_000],
+  ['慢', 3_600_000],
+])('伺服器的時鐘%s一小時，不影響積壓的判斷', async (_, offset) => {
+  await goLive()
+  stream().send(heartbeat(100, false, offset))
+  stream().send(heartbeat(100, false, offset + 4000))
+  expect(status()).toBe('live')
+  stream().send(heartbeat(100, false, offset + 5001))
+  expect(status()).toBe('reconnecting')
 })
 
 test('一直沒有連上時也會重試', async () => {

@@ -34,6 +34,8 @@
 |---|---|
 | 付款 | 同時最多一筆處理中的付款，重送會得到 `payment_in_progress`。請求逾時後，前端先重新取得訂單，再決定是否重送 |
 | 取消、發布、提前結束售票 | 已完成時回覆 200，不重複處理 |
+| 修改活動 | 已完成時回覆 `version_conflict`，重新取得活動即可確認 |
+| 刪除活動 | 已完成時回覆 `not_found`，視為已刪除（E17） |
 | 匯入 | 以檔案內容判斷，回傳既有的 job |
 | 匯出 | 尚未完成時回傳既有的 job，即使已達數量上限；已完成時另外建立一筆（P6、P13） |
 | 刪除匯出 | 回覆 `not_found`，前端視為已刪除（P14）。連線中斷時 Nginx 可能重送 `DELETE`，因此第一次操作也可能得到此結果 |
@@ -106,13 +108,17 @@
 | `POST /admin/events/{event_id}/end-sale` | 提前結束售票 | ✓ | ✗ | ✗ | ✗ | 200 | `sale_not_open`（`not_published`） | E3、E9、E10 |
 
 - **列表參數**
-  - 篩選：`status`、`category`、`q`（標題關鍵字）、`mine`（只列出自己建立的）、`sale_starts_from`、`sale_starts_to`。
+  - 篩選：`status`、`category`（完全相同）、`q`（標題關鍵字，不分大小寫）、`mine`（只列出自己建立的）、`sale_starts_from`、`sale_starts_to`（皆包含該時間）。規則見 E12。
   - 排序：`sort` 為 `created_at` 或 `sale_starts_at`，加上 `-` 代表由新到舊，預設 `-created_at`。
   - 不提供依 `sale_ends_at` 排序：提前結束售票會改變其值，翻頁時可能重複或遺漏。
+  - 每一筆與單一活動的格式相同，只少了 `server_time`。翻頁期間有新增或修改時的保證見 E13。
 - **修改**
   - 已發布後，內容只要包含 `zones`、`sale_starts_at` 或 `sale_ends_at` 即回覆 `event_already_published`，不比較值是否相同。
-  - `zones` 為完整清單，以 `zone_code` 對應既有的區域。移除已有座位的區域時回覆 `zone_has_seats`；變更代碼視為移除後新增。
+  - `zones` 為完整清單，以 `zone_code` 對應既有的區域。移除已有座位的區域時回覆 `zone_has_seats`；變更代碼視為移除後新增。順序見 E14。
+  - 除了 `version`，至少需要提供一個欄位（E16）。只提供其中一個售票時間時，與既有的另一個時間比較。
   - 匯入執行中只拒絕修改 `zones`，其餘欄位可照常修改。
+  - 同時不符合多項時，依序為 `event_already_published`、`version_conflict`、`validation_failed`（售票時間）、`import_in_progress`、`zone_has_seats`（E15）。
+- **刪除**：只要有過訂單，即使已取消或逾時，仍回覆 `event_has_orders`。匯入正在寫入座位時會等待寫入完成，再一併刪除。匯出的 job 與檔案也一併刪除，執行中也不需等待。
 - **發布**：先檢查資源與權限，再依序判斷下列條件，遇到第一個符合的即回覆：
   1. 已發布：200 與目前的內容，不比對 `version`。發布成功但回應遺失時，重送使用的仍是舊的 `version`。
   2. `version_conflict`
@@ -130,7 +136,8 @@
 | `GET /events/{event_id}/seats/status` | 座位狀態與 `seq` | ✓ | 已發布，或建立者 | 已發布 | ✗ | 200 | | E5、R1、R4 |
 | `WS /events/{event_id}/seats/stream` | 即時座位事件 | ✓ | 已發布，或建立者 | 已發布 | ✗ | 101 | 見[第四節](#websocket) | A4、A14、R2～R6 |
 
-座位配置在發布後以 `Cache-Control: private, max-age=86400` 快取；草稿仍可能匯入新座位，因此為 `no-store`。
+- **座位配置**：發布後不再改變，帶有 `ETag` 與 `Cache-Control: private, no-cache`。瀏覽器每次以 `If-None-Match` 確認，沒有改變時回覆 304，不重新傳送內容。草稿仍可能匯入新座位，因此為 `no-store`，也沒有 `ETag`。
+- **壓縮**：兩者在請求的 `Accept-Encoding` 包含 `gzip` 時都會壓縮。10,000 個座位的狀態由 475KB 縮為約 50KB。
 
 ### 座位匯入
 
@@ -474,7 +481,15 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 | `Origin` 不在允許清單 | 以 403 拒絕握手 | 不會發生於正常使用 |
 | 未登入，或連線期間憑證失效 | 以 `4401` 關閉 | 導向登入頁 |
 | 活動不存在，或無權得知其存在 | 以 `4404` 關閉 | 顯示找不到活動，不重連 |
-| 其他 | 其他關閉代碼 | 自動重連 |
+| 停止服務 | 以 `1012` 關閉 | 自動重連 |
+| 即時連線數已達上限（`DESIGN.md` R10） | 以 `1013` 關閉 | 自動重連 |
+| 其他 | 其他關閉代碼，例如系統錯誤為 `1011` | 自動重連 |
+
+- `seats` 訊息另有 `oldest_change_at`，為這則訊息中最早一筆變化的時間，只供量測推送的延遲。
+- 連線期間活動被刪除時，同樣以 `4404` 關閉。
+- `heartbeat` 的 `sent_at` 為送出的時間，由 API 的時鐘取得，只能與同一條連線的其他 `heartbeat` 比較（`DESIGN.md` R9）。
+- 訊息不壓縮。客戶端傳送超過 100 則訊息，或單一訊息超過 4KB 時，會中斷連線。
+- 只能以 `@requires_login` 宣告授權，沒有定義角色不符時的關閉代碼。
 
 未登入與找不到活動時，必須先接受連線再關閉。瀏覽器無法讀取握手失敗的狀態碼，直接拒絕會讓前端無法分辨原因而不斷重連。
 
@@ -569,5 +584,6 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | WebSocket 找不到活動 | 先接受再以 `4404` 關閉 | 瀏覽器讀不到握手失敗的原因 |
 | 匯出 job 的存取 | job 建立者與 Admin，並重新檢查報表權限 | 角色可能在匯出後改變 |
 | 重複建立匯出 | 沿用未完成的 job 時為 200，新 job 為 202 | 與匯入一致 |
+| 座位配置的快取 | 以 `ETag` 確認，不設定期限 | 重新建立資料庫後活動編號會由 1 重新開始，設定期限時，瀏覽器會將先前的座位圖用於另一場活動 |
 | `seat_number` | 正整數；`row_label` 與 `zone_code` 為文字 | 題目未規定型別；整數才能確定座位的順序，也避免 `1` 與 `01` 被視為不同座位 |
 | 檔案上限 | 20MB 以 20 × 1024 × 1024 bytes 計算 | 題目未規定；採較寬的解讀 |

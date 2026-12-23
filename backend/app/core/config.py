@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr
-    db_pool_size: Annotated[int, Field(ge=1, le=200)] = 20
+    db_pool_size: Annotated[int, Field(ge=1, le=200)] = 10
     db_pool_timeout_seconds: Annotated[float, Field(gt=0)] = 5.0
 
     payment_service_url: str = "http://payment-service:8000"
@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     # 背景工作沒有工作可做時，多久檢查一次
     worker_poll_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0
+
+    # 沒有待編號的座位事件時，多久檢查一次
+    seat_event_numbering_interval_seconds: Annotated[float, Field(gt=0, le=10)] = 0.1
 
     # 鎖位保留的時間（B1）。修改後只影響新的訂單
     order_hold_seconds: Annotated[int, Field(ge=1, le=86_400)] = 300
@@ -98,3 +101,16 @@ class ApiSettings(Settings):
 
     # 金流回呼的簽章金鑰，必須與金流服務相同
     payment_callback_secret: SecretStr
+
+    # 多久讀取並推送一次新的座位事件
+    seat_push_interval_seconds: Annotated[float, Field(gt=0, le=5)] = 0.2
+    # 前端超過 15 秒沒有收到訊息就會重連（R6），因此上限為 10 秒
+    seat_heartbeat_interval_seconds: Annotated[float, Field(gt=0, le=10)] = 5.0
+    # 座位事件等待編號超過多久，視為座位狀態延遲（R5）
+    seat_delay_threshold_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0
+    # 每場活動保留的訊息數，落後更多的客戶端須重新取得座位狀態（R3）
+    seat_backlog_messages: Annotated[int, Field(ge=1, le=1000)] = 25
+    # 每個 API 副本的即時連線數上限。每條約 50KB，4,000 條約 200MB，記憶體上限為 512MB
+    stream_max_connections: Annotated[int, Field(ge=1, le=100_000)] = 4000
+    # 多久確認一次即時連線的憑證（A4）
+    session_check_interval_seconds: Annotated[float, Field(gt=0, le=60)] = 3.0

@@ -613,6 +613,6 @@ async def test_exports_are_deleted_with_the_event(api, sql, worker, owner):
     await create_export(owner, draft)
     assert await run_task(worker, TASK_NAME)
     assert await sql.fetchval("SELECT count(*) FROM export_chunks") > 0
-    await sql.execute("DELETE FROM events")
+    assert (await owner.client.delete(f"/events/{draft['id']}")).status_code == 204
     assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 0
     assert await sql.fetchval("SELECT count(*) FROM export_chunks") == 0

@@ -151,7 +151,7 @@ async def test_event_is_deleted_during_the_export(api, sql, owner, workers):
             await gate.reached()
             # 不可等待匯出結束
             async with asyncio.timeout(5):
-                await sql.execute("DELETE FROM events WHERE id = $1", draft["id"])
+                assert (await owner.client.delete(f"/events/{draft['id']}")).status_code == 204
             gate.release()
             await running
         assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 0
@@ -166,7 +166,7 @@ async def test_event_is_deleted_while_the_file_is_generated(api, sql, owner, wor
     read_clock = jobs._read_clock
 
     async def delete_event(db):
-        await sql.execute("DELETE FROM events")
+        assert (await owner.client.delete(f"/events/{draft['id']}")).status_code == 204
         return await read_clock(db)
 
     monkeypatch.setattr(jobs, "_read_clock", delete_event)

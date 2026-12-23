@@ -89,3 +89,14 @@
 | 74 | `frontend/src/features/events/PurchasePanel.tsx` | 切換到系統配位後，仍顯示先前自選的座位「剛被其他人鎖定，請重新選擇」，且無法消除 | 驗收的 sub-agent 以兩位買家同時購票 | 只在自己選位時顯示 | `1b64847` |
 | 75 | `frontend/src/features/events/eventNew.test.tsx` | 測試逐字輸入整個表單，每個字都重新繪製，單獨執行時正常，但與後端的測試及其他工作同時執行時超過 15 秒而失敗，並影響之後的測試 | 以一行指令執行全部測試時失敗 10 項 | 改為貼上，並放寬時間上限 | `fd44823` |
 | 76 | `backend/tests/integration/test_query_plans.py` | 多個測試先對清空的資料表執行 `VACUUM ANALYZE`，再寫入資料，以為統計代表「沒有資料」。PostgreSQL 對空的資料表執行 ANALYZE 會保留先前的統計，因此結果由之前的測試與 autovacuum 決定。相同的錯誤先前在指標的測試修正過，當時只寫在該處的註解，沒有檢查其他測試；`payments` 則從未更新統計，掩蓋了開賣初期會讀過所有處理中付款的情況 | 執行全部測試時 `test_alert_list` 失敗 2 項。之後在每個測試之前刻意留下 4 種舊統計，另外找出日誌、匯出與付款輪詢共 3 項 | 更新統計之前一律先寫入開賣前的資料，並以相同的 4 種舊統計確認讀取的 block 數都相同，移除索引後仍會失敗。付款輪詢的限制記錄於 `docs/PLAN.md`「待觀察」 | `a7b1fbf` |
+| 77 | `frontend/src/features/events/queries.ts` 的 `useDeleteEvent` | 修正第 72 項時，將更新列表的責任全部移到管理頁。刪除進行中按上一頁離開時，管理頁已不存在，列表一直顯示已刪除的活動。修正一個問題時引入了另一個 | 獨立 review 的 sub-agent 以測試重現，並確認只還原該次修正後就會通過 | 刪除成功後一律更新列表，不依賴頁面仍存在 | `88549ac` |
+| 78 | `EventManagePage.tsx`、`OrderPanel.tsx`，以及 4 個頁面的搜尋輸入框 | 鍵盤的 focus 遺失，與第 61、71 項相同。第 71 項只修正「返回編輯」，漏掉查看最新版本與發布成功；搜尋的輸入框以 `key` 重新建立，按下 Enter 後就失去 focus；取消訂單的確認也一樣 | 獨立 review 的 sub-agent 以測試重現。輸入框只回報了訂單管理一處，修正時搜尋相同的寫法，另外找到活動列表、使用者與日誌查詢 | 發布後沒有按鈕時移到標題；輸入框改為共用的 `SearchInput`；確認開啟與關閉時移動 focus | `0348d1f`、`b27da11`、`90967b0` |
+| 79 | `frontend/src/features/events/PurchasePanel.tsx` | 修正第 74 項時只處理了由即時更新得知的情況。下單失敗後切換到系統配位，仍顯示自選座位被鎖定的說明 | 獨立 review 的 sub-agent 以測試重現 | 座位不足的說明只在相同的選位方式顯示，其他錯誤不受影響 | `62cf34e` |
+| 80 | `frontend/src/features/events/EventsPage.tsx` | 改變篩選期間沿用先前的列表，但 `dataUpdatedAt` 屬於新的查詢，值為 0。計算出的時間差多了五十多年，販售中的活動短暫顯示為售票結束 | 獨立 review 的 sub-agent 以測試重現 | 沿用先前的列表時，也沿用先前的時間差 | `f17d694` |
+| 81 | `frontend/src/features/events/editor/LeaveGuard.tsx` | 假設不再需要詢問的原因一定是上傳結束。詢問期間儲存成功時，沒有上傳檔案的使用者會看到「上傳已經結束」 | 獨立 review 的 sub-agent 以測試重現 | 改為不提及原因的說明 | `d438a40` |
+| 82 | `frontend/src/features/events/EventManagePage.tsx` | 載入最新版本期間可以開啟發布視窗，載入完成後直接換成使用者沒有看過的版本，確認後就會發布，且無法復原 | 獨立 review 的 sub-agent 以測試重現 | 載入期間停用「發布活動」 | `264cfde` |
+| 83 | `frontend/src/features/events/queries.ts` 的 `useManageAction` | 以全域的狀態忽略重複的操作，按鈕卻只看目前元件的狀態。儲存期間離開再回來，按下「儲存變更」沒有任何反應 | 獨立 review 的 sub-agent 以測試重現 | 按鈕的狀態也以全域的操作判斷 | `406b4b7` |
+| 84 | `frontend/src/features/admin/AdminOrdersPage.tsx` | 以為 `setSearchParams` 的函式形式會累加。輸入使用者編號後直接清除另一個條件時，兩次修改在同一個事件內發生，後者蓋掉前者：畫面顯示編號 42，列出的卻是所有人的訂單 | 獨立 review 的 sub-agent 以測試重現 | 自行保留最新的參數 | `d877952` |
+| 85 | `frontend/src/features/reports/ExportForm.tsx` | 以送出當時的數量判斷「已達上限」是否過時。送出時列表還沒載入，或匯出由其他裝置建立時數量為 0，因此說明不會消失 | 獨立 review 的 sub-agent 以測試重現 | 改為與送出後看過的最大數量比較 | `8ed0a19` |
+| 86 | `frontend/src/features/imports/ImportResult.tsx` | 重送得到的匯入之後因系統錯誤而失敗時，同時顯示「相同的檔案只會執行一次」與「請重新上傳相同的檔案」 | 獨立 review 的 sub-agent 以測試重現 | 因系統錯誤而失敗時不顯示前者 | `635aa50` |
+| 87 | `frontend/src/features/` 的測試 | 多項保護改壞後測試仍全部通過。例如管理頁不檢查權限時，匯入區塊剛好顯示相同的「沒有權限」文字；開賣時改為等待後端才開放，測試仍會通過 | 獨立 review 的 sub-agent 逐一改壞約 200 處後執行測試 | 補上測試，並確認改壞後會失敗 | `df81d31`、`407759e` |

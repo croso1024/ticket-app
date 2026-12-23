@@ -650,7 +650,7 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 429 | `too_many_uploads` | 同時上傳的檔案過多，稍後以相同的檔案重試即可（I21） |
 | 429 | `too_many_exports` | 自己未完成的匯出已達上限，須等待完成或刪除其中一個（P13） |
 
-每個 `code` 顯示的文字見設計稿的「錯誤提示」與 `frontend/src/shared/errors/messages.ts`。
+使用者會遇到的 `code`，顯示的文字見設計稿的「錯誤提示」。共用的文字位於 `frontend/src/shared/errors/messages.ts`，購票與訂單專用的位於 `frontend/src/features/events/PurchaseError.tsx` 與 `frontend/src/features/orders/OrderPanel.tsx`。
 
 ### 補充的 details
 

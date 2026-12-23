@@ -4,6 +4,7 @@
 統計，再寫入大量資料，並以實際讀取的 block 數判斷，而不是只確認索引存在。
 """
 
+import asyncio
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +16,8 @@ from app.modules.auth.roles import Role
 from app.modules.auth.service import User
 from app.modules.events import queries as event_queries
 from app.modules.events.queries import EventFilters
-from app.modules.monitoring import metrics
+from app.modules.monitoring import metrics, rules
+from app.modules.monitoring.alerts import build_list_query
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
 from app.modules.realtime import numbering, seat_maps
@@ -33,12 +35,20 @@ MAX_BLOCKS = 30
 
 
 async def blocks_read(api, query: str, parameters: dict[str, Any]) -> int:
-    async with api.runtime.db.transaction() as connection:
-        statement = text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {query}")
-        # 第一次執行會清除索引中剛失效的項目。正式執行時由持續湧入的請求分攤，因此量測第二次
-        await connection.execute(statement, parameters)
-        [plan] = (await connection.execute(statement, parameters)).scalar_one()
-    return plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"]
+    """執行多次並取最少的一次。
+
+    先執行的會清除索引中剛失效的項目，正式執行時由持續湧入的請求分攤，因此不計入。API 的背景工作
+    正在查詢時無法清除，且同一個 transaction 內不會重新確認，因此每次都使用新的 transaction。
+    計畫錯誤時，每一次都會讀過所有資料。
+    """
+    statement = text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {query}")
+    blocks = []
+    for _ in range(4):
+        async with api.runtime.db.transaction() as connection:
+            [plan] = (await connection.execute(statement, parameters)).scalar_one()
+        blocks.append(plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"])
+        await asyncio.sleep(0.02)
+    return min(blocks)
 
 
 async def add_seats(sql, event: dict[str, Any], count: int) -> None:
@@ -346,24 +356,34 @@ async def test_own_events_among_many_others(api, sql, owner, many_events):
 
 @pytest.fixture
 async def metric_history(sql) -> None:
-    """統計更新後才累積大量指標。指標不會自動清除（M6）。"""
+    """統計更新後又累積一段時間。指標每秒增加且不會自動清除（M6），因此統計不含最近的時間。
+
+    不可只在清空後更新統計：對空的資料表執行 ANALYZE 會保留先前的內容，結果因之前的測試而異。
+    """
+    recent = ROWS // 5
+    await _add_metrics(sql, recent + 1, ROWS)
     await sql.execute("VACUUM ANALYZE metric_seconds, order_metric_seconds")
+    await _add_metrics(sql, 1, recent)
+
+
+async def _add_metrics(sql, newest: int, oldest: int) -> None:
+    """`newest` 到 `oldest` 秒前，每秒一筆。"""
     await sql.execute(
         """
-        INSERT INTO metric_seconds (second, instance_id, request_count, error_count,
-                                    latency_buckets, connection_count, recorded_at)
-        SELECT at, 'a', 1, 0, array_fill(1, ARRAY[80]), 0, at
-        FROM generate_series(1, $1::int) AS number,
-             LATERAL (SELECT date_trunc('second', now()) - number * interval '1 second') AS t (at)
-        """,
-        ROWS,
-    )
-    await sql.execute(
-        """
+        WITH added AS (
+            INSERT INTO metric_seconds (second, instance_id, request_count, error_count,
+                                        latency_buckets, connection_count, recorded_at)
+            SELECT at, 'a', 1, 0, array_fill(1, ARRAY[80]), 0, at
+            FROM generate_series($1::int, $2::int) AS ago,
+                 LATERAL (SELECT date_trunc('second', now()) - ago * interval '1 second') AS t (at)
+            RETURNING second, instance_id
+        )
         INSERT INTO order_metric_seconds (second, instance_id, event_id, created_count,
                                           unavailable_count, recorded_at)
-        SELECT second, instance_id, 1, 1, 0, second FROM metric_seconds
-        """
+        SELECT second, instance_id, 1, 1, 0, second FROM added
+        """,
+        newest,
+        oldest,
     )
 
 
@@ -374,3 +394,74 @@ async def test_metrics_do_not_read_the_whole_history(sql, database_url, metric_h
         parameters = {"window_seconds": 60}
         query = metrics.SELECT_SECONDS
         assert await blocks_read(SimpleNamespace(runtime=runtime), query, parameters) <= MAX_BLOCKS
+
+
+@pytest.mark.parametrize("query", [rules.COUNT_ERRORS, rules.SUM_LATENCY])
+async def test_alert_rules_do_not_read_the_whole_history(sql, database_url, metric_history, query):
+    """每個 API 副本每秒執行一次。"""
+    async with running_worker(database_url) as runtime:
+        assert await blocks_read(SimpleNamespace(runtime=runtime), query, {}) <= MAX_BLOCKS
+
+
+async def test_contended_events(api, sql, owner, metric_history):
+    """不可為了尋找一個可購買的座位，讀過其他活動的所有座位。"""
+    await add_seats(sql, await create_draft(api, owner), ROWS)
+    await sql.execute("VACUUM ANALYZE seats")
+    event = await create_draft(api, owner)
+    await add_seats(sql, event, 10)
+    await sql.execute(
+        """
+        INSERT INTO order_metric_seconds (second, instance_id, event_id, created_count,
+                                          unavailable_count)
+        VALUES (now(), 'b', $1, 0, 100)
+        """,
+        event["id"],
+    )
+    parameters = {"min_attempts": 20, "percent": 70}
+    assert await blocks_read(api, rules.FIND_CONTENDED_EVENTS, parameters) <= MAX_BLOCKS
+
+
+async def test_late_payments(api, sql, rush):
+    """過去累積大量付款，最近 10 秒只有少數。"""
+    await sql.execute("""
+        INSERT INTO payments (order_id, amount, status, request_id, succeeded_at,
+                              refund_requested_at)
+        SELECT id, 0, 'refunded', 'req', now() - CASE WHEN row_number() OVER () <= 5
+                   THEN interval '1 second' ELSE interval '1 hour' END, now()
+        FROM orders
+    """)
+    assert await blocks_read(api, rules.COUNT_LATE_PAYMENTS, {}) <= MAX_BLOCKS
+
+
+async def test_stalled_tasks(api, sql, rush, import_history, export_history, seat_event_history):
+    """累積大量資料，且另有大量尚未到期的訂單與付款。"""
+    await sql.execute("""
+        INSERT INTO payments (order_id, amount, status, request_id, next_attempt_at,
+                              refund_requested_at)
+        SELECT id, 0, CASE status WHEN 'paid' THEN 'succeeded' ELSE 'processing' END, 'req',
+               CASE status WHEN 'paid' THEN NULL ELSE now() END, NULL
+        FROM orders
+    """)
+    parameters = {"delay": 0, "payment_query_interval": 10}
+    # 一次查詢七張表的狀態
+    assert await blocks_read(api, rules.FIND_WAITING, parameters) <= 2 * MAX_BLOCKS
+
+
+async def test_running_batch_jobs(api, import_history, export_history):
+    assert await blocks_read(api, rules.IS_BATCH_RUNNING, {}) <= MAX_BLOCKS
+
+
+@pytest.mark.parametrize("status", [None, "active", "resolved"])
+async def test_alert_list(api, sql, status):
+    """監控頁每秒查詢一次，告警不會自動清除。"""
+    await sql.execute("VACUUM ANALYZE alerts")
+    await sql.execute(
+        """
+        INSERT INTO alerts (rule, target, value, threshold, started_at, last_triggered_at,
+                            resolved_at)
+        SELECT 'error_rate', 'system', 1, 1, now(), now(), now() FROM generate_series(1, $1::int)
+        """,
+        ROWS,
+    )
+    query, parameters = build_list_query(status=status, limit=21, before_id=None)
+    assert await blocks_read(api, query, parameters) <= MAX_BLOCKS

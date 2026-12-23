@@ -17,6 +17,7 @@ from app.core.database import Database, describe_unavailable, is_database_unavai
 from app.modules.auth.router import router as auth_router
 from app.modules.events.router import admin_router as admin_events_router
 from app.modules.events.router import router as events_router
+from app.modules.monitoring.alerts import AlertChecker
 from app.modules.monitoring.metrics import MetricsReader
 from app.modules.monitoring.router import router as monitoring_router
 from app.modules.monitoring.writer import MetricsWriter
@@ -59,6 +60,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
                 application_name="api-monitoring",
                 pool_size=1,
             )
+            app.state.monitoring_db = monitoring_db
             app.state.metrics_reader = MetricsReader(monitoring_db, settings)
             metrics_writer = MetricsWriter(
                 monitoring_db,
@@ -66,8 +68,13 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
                 instance_id=runtime.logs.instance_id,
                 count_connections=lambda: hub.connection_count,
             )
+            tasks = [
+                *hub.tasks(),
+                *metrics_writer.tasks(),
+                *AlertChecker(monitoring_db, settings).tasks(),
+            ]
             try:
-                async with _running_in_background(runtime, [*hub.tasks(), *metrics_writer.tasks()]):
+                async with _running_in_background(runtime, tasks):
                     yield
                 await _write_remaining_metrics(runtime, metrics_writer)
             finally:

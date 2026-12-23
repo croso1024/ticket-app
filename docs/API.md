@@ -190,8 +190,7 @@
 | `GET /admin/alerts` | 告警，進行中與已結束 | ✓ | ✗ | ✗ | ✗ | 200 | | M1、M3、M4、M8 |
 
 - 指標的參數為 `window_seconds`，1～900，預設 300。欄位見[監控指標](#監控指標)。每次都回傳整個區間，不提供「只取新資料」：副本的時鐘可能不一致，較晚寫入的資料會落在已取得的時間點。區間固定，因此 `next_cursor` 一律為 `null`。
-- 告警的參數為 `status`（`active` 或 `resolved`）。
-- 告警的欄位於 `docs/MONITORING_PLAN.md` 定案，隨端點一併補上。
+- 告警的參數為 `status`（`active` 或 `resolved`，不提供時兩者皆列出）、`limit` 與 `cursor`。欄位見[告警](#告警)。
 
 ### 系統管理
 
@@ -499,6 +498,43 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - `at` 為各副本的本機時間。副本的時鐘較慢時，最近的幾秒會缺少該副本的數據，之後才補上。
 - `latency_ms` 最多高估 15%，不含檔案的上傳與下載。
 - `thresholds` 為告警的門檻，可用環境變數調整，前端不可寫死。
+
+### 告警
+
+`GET /admin/alerts?status=active`，由新到舊：
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "rule": "purchase_failure_rate",
+      "target": "event:3",
+      "event": { "id": 3, "title": "冬日星光演唱會" },
+      "value": 0.82,
+      "threshold": 0.7,
+      "started_at": "2026-12-23T04:06:12Z",
+      "last_triggered_at": "2026-12-23T04:06:40Z",
+      "resolved_at": null
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+| `rule` | `target` | `value` 與 `threshold` 的單位 | 規格 |
+|---|---|---|---|
+| `error_rate` | `system` | 0～1 | M2、M3 |
+| `latency_p95` | `system` | 毫秒 | M3 |
+| `purchase_failure_rate` | `event:<活動編號>` | 0～1 | M7 |
+| `late_payment_rate` | `system` | 0～1 | M14 |
+| `background_stalled` | 工作名稱 | 已等待的秒數 | M11 |
+
+- 工作名稱為 `release_expired_orders`（釋放逾時的訂單）、`number_seat_events`（座位事件編號）、`query_payment_results`（查詢付款結果）、`refund_payments`（退款）、`import_seats`（匯入）、`export_orders`（匯出）。
+- `event` 為觸發當時的活動，之後可能已改名或刪除。只有 `purchase_failure_rate` 有值，其他為 `null`。
+- `value` 與 `threshold` 為最近一次觸發時的數值與門檻。
+- `resolved_at` 為 `null` 代表進行中。同一 `rule` 與 `target` 最多一筆進行中的告警（M8）。
+- 畫面的文字由前端依 `rule` 與 `target` 產生。
 
 ## 四、WebSocket 與金流回呼
 

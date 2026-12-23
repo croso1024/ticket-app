@@ -45,16 +45,20 @@ async def add_second(
     durations: Sequence[float] = (),
     errors: int = 0,
     connections: int = 0,
+    recorded_at: datetime | None = None,
 ) -> None:
-    """直接寫入某個副本在 `second` 這一秒的指標，每個 `durations` 為一個請求。"""
+    """直接寫入某個副本在 `second` 這一秒的指標，每個 `durations` 為一個請求。
+
+    `recorded_at` 為寫入時的資料庫時間，沒有指定時為現在。
+    """
     buckets = [0] * BUCKET_COUNT
     for duration in durations:
         buckets[bucket_index(duration)] += 1
     await sql.execute(
         """
         INSERT INTO metric_seconds (second, instance_id, request_count, error_count,
-                                    latency_buckets, connection_count)
-        VALUES ($1, $2, $3, $4, $5, $6)
+                                    latency_buckets, connection_count, recorded_at)
+        VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, now()))
         """,
         second,
         instance,
@@ -62,6 +66,7 @@ async def add_second(
         errors,
         buckets,
         connections,
+        recorded_at,
     )
 
 
@@ -73,16 +78,18 @@ async def add_orders(
     instance: str = "a",
     created: int = 0,
     unavailable: int = 0,
+    recorded_at: datetime | None = None,
 ) -> None:
     await sql.execute(
         """
         INSERT INTO order_metric_seconds (second, instance_id, event_id, created_count,
-                                          unavailable_count)
-        VALUES ($1, $2, $3, $4, $5)
+                                          unavailable_count, recorded_at)
+        VALUES ($1, $2, $3, $4, $5, coalesce($6, now()))
         """,
         second,
         instance,
         event_id,
         created,
         unavailable,
+        recorded_at,
     )

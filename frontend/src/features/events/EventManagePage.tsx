@@ -73,8 +73,8 @@ function ManageLoader({ id, onDeleted }: ManageLoaderProps) {
   )
 }
 
-/** 關閉確認視窗後，focus 要移到的位置。 */
-type Destination = 'import' | 'salePeriod' | 'publish' | 'delete'
+/** 關閉確認視窗後，focus 要移到的位置。活動已發布時沒有「發布活動」的按鈕，改為 `title`。 */
+type Destination = 'title' | 'import' | 'salePeriod' | 'publish' | 'delete'
 
 interface EventManagerProps {
   /** 查詢的結果，會在背景更新。畫面與操作一律使用 `state.base`，見 `EditorState`。 */
@@ -97,6 +97,7 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
   const phase = useServerClock(offset, (now) => salePhase(event, now))
   const hasChanges = isDirty(state)
   const isUploading = useIsMutating({ mutationKey: uploadKey(id) }) > 0
+  const titleHeading = useRef<HTMLHeadingElement>(null)
   const importHeading = useRef<HTMLHeadingElement>(null)
   const publishButton = useRef<HTMLButtonElement>(null)
   const deleteButton = useRef<HTMLButtonElement>(null)
@@ -112,6 +113,7 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
   useEffect(() => {
     if (destination === null) return
     const targets: Record<Destination, HTMLElement | null> = {
+      title: titleHeading.current,
       import: importHeading.current,
       salePeriod: document.getElementById(inputId('sale_ends_at')),
       publish: publishButton.current,
@@ -123,6 +125,7 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
     setDialog(null)
     setDestination({ name })
   }
+  const leavePublish = ({ status }: Event) => goTo(status === 'draft' ? 'publish' : 'title')
 
   const save = () => {
     const errors = validate(state.values, event)
@@ -150,7 +153,9 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
       <div className={styles.head}>
         <div>
           <div className={styles.title}>
-            <h1>{event.title}</h1>
+            <h1 ref={titleHeading} tabIndex={-1}>
+              {event.title}
+            </h1>
             <SaleBadge state={phase} />
           </div>
           <span className={ui.secondary}>管理活動，活動編號 {id}</span>
@@ -233,16 +238,17 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
             // 已經發布時後端不檢查 version，因此可能是其他人修改後發布的內容
             const isAsConfirmed = published.version === event.version + 1
             dispatch({ type: 'published', event: published, isAsConfirmed })
-            setDialog(null)
+            leavePublish(published)
             if (isAsConfirmed) void message.success('活動已發布')
           }}
           onLoaded={(loaded) => {
             dispatch({ type: 'loaded', event: loaded })
-            setDialog(null)
+            leavePublish(loaded)
           }}
           onViewImport={() => goTo('import')}
           onEditSalePeriod={() => goTo('salePeriod')}
-          onClose={() => goTo('publish')}
+          // 沒有收到發布的回應時，可能已經發布
+          onClose={() => leavePublish(latest)}
         />
       )}
       {dialog === 'delete' && (

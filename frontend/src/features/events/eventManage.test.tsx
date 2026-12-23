@@ -604,10 +604,13 @@ test('視窗開啟期間對方修改了活動：不發布，查看最新版本�
   await app.user.click(within(element).getByRole('button', { name: '查看最新版本' }))
   await waitFor(() => expect(field('標題')).toHaveValue('對方的標題'))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(button('發布活動')).toHaveFocus()
   const again = await openDialog(app.user, '發布活動')
   await waitFor(() => expect(again.element).toHaveTextContent('目前共'))
   await again.confirm()
   await waitFor(() => expect(mock.getEvent(ADMIN, 2).status).toBe('published'))
+  // 已沒有「發布活動」的按鈕
+  await waitFor(() => expect(screen.getByRole('heading', { name: '對方的標題' })).toHaveFocus())
 })
 
 test('發布視窗內無法載入最新版本時說明原因，可再試一次', async () => {
@@ -693,6 +696,24 @@ test('發布沒有收到回應時可再次發布，已發布時視為成功', as
   expect(await screen.findByText('活動已發布')).toBeInTheDocument()
   expect(screen.queryByText('活動已發布，但內容與你確認的不同')).not.toBeInTheDocument()
   await waitFor(() => expect(price(1)).toBeDisabled())
+})
+
+test('發布其實已成功但沒有收到回應時，關閉視窗後顯示為已發布', async () => {
+  const { mock } = startDraft()
+  server.use(
+    http.post(api('/events/2/publish'), () => {
+      publishElsewhere(mock, 1)
+      return HttpResponse.error()
+    }),
+  )
+  const { user } = await openManager()
+  const { element, confirm } = await openDialog(user, '發布活動')
+  await waitFor(() => expect(element).toHaveTextContent('目前共'))
+  await confirm()
+  await within(element).findByText('無法連線到系統')
+  await user.click(within(element).getByRole('button', { name: '返回編輯' }))
+  expect(await screen.findByText('活動已發布，售票時間與區域不能修改。')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('heading', { name: '新年爵士夜' })).toHaveFocus())
 })
 
 // ---- 刪除 ----

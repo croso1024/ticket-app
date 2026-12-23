@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 
 import { MOCK_USERS } from '@/mocks/auth'
@@ -143,6 +143,36 @@ test('切換我的活動與狀態，條件存放在網址', async () => {
   await user.click(screen.getByText('所有活動'))
   await waitFor(() => expect(titles()).toEqual(['我的已發布', '冬日星光演唱會']))
   expect(currentPath()).toBe('/events?status=published')
+})
+
+test('改變篩選期間沿用前一次的列表時，售票狀態不變', async () => {
+  startTicketing()
+  const { user } = renderApp('/events')
+  expect(await screen.findByRole('link', { name: /冬日星光演唱會/ })).toHaveTextContent('販售中')
+  let release: () => void = () => undefined
+  const isReleased = new Promise<void>((done) => (release = done))
+  server.use(
+    http.get(api('/events'), async () => {
+      await isReleased
+      return HttpResponse.json({ items: [], next_cursor: null, server_time: fromNow(0) })
+    }),
+  )
+  await user.click(screen.getByText('我的活動'))
+  // 等待超過一次時鐘的更新
+  await delay(400)
+  expect(screen.getByRole('link', { name: /冬日星光演唱會/ })).toHaveTextContent('販售中')
+  release()
+  expect(await screen.findByText('沒有符合條件的活動')).toBeInTheDocument()
+})
+
+test('列表在背景更新失敗時，保留列表並顯示原因', async () => {
+  startTicketing()
+  const { queryClient } = renderApp('/events')
+  await screen.findByRole('link', { name: /冬日星光演唱會/ })
+  server.use(http.get(api('/events'), () => errorResponse(403, 'something_new')))
+  await act(() => queryClient.refetchQueries({ queryKey: ['events', 'list'] }))
+  expect(await screen.findByText('系統發生錯誤，請再試一次')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /冬日星光演唱會/ })).toBeInTheDocument()
 })
 
 test('由網址還原篩選，無法辨識的狀態視為沒有篩選', async () => {

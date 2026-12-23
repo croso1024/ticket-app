@@ -4,6 +4,7 @@ import {
   type UseInfiniteQueryResult,
 } from '@tanstack/react-query'
 import { Button, Empty, Input, Segmented, Select } from 'antd'
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { EVENT_SORTS, type EventFilter, type EventSort } from '@/api/events'
@@ -133,8 +134,7 @@ type EventListResult = UseInfiniteQueryResult<InfiniteData<Page<EventContent>>>
 function EventList({ query }: { query: EventListResult }) {
   const pages = query.data?.pages ?? []
   const events = pages.flatMap((page) => page.items)
-  const serverTime = pages.at(-1)?.server_time
-  const offset = serverTime ? clockOffset(serverTime, query.dataUpdatedAt) : 0
+  const offset = useListOffset(query)
   return (
     <>
       {events.length === 0 && <Empty description="沒有符合條件的活動" />}
@@ -153,6 +153,15 @@ function EventList({ query }: { query: EventListResult }) {
       )}
     </>
   )
+}
+
+/** 改變篩選期間沿用前一次的列表，但 `dataUpdatedAt` 屬於新的查詢，此時為 0，因此也沿用前一次的時間差。 */
+function useListOffset({ data, dataUpdatedAt, isPlaceholderData }: EventListResult): number {
+  const [previous, setPrevious] = useState(0)
+  const serverTime = data?.pages.at(-1)?.server_time
+  const offset = serverTime && !isPlaceholderData ? clockOffset(serverTime, dataUpdatedAt) : previous
+  if (offset !== previous) setPrevious(offset)
+  return offset
 }
 
 function EventItem({ event, offset }: { event: EventContent; offset: number }) {

@@ -662,7 +662,7 @@
    - **限制**：第 2 項中金流服務從未收到請求，查詢仍會得到計算出的結果，因此訂單可能在沒有扣款的情況下成立。這是模擬金流不保存紀錄的代價（B22）；真實的金流服務會回覆查無此付款。
 
 3. **逾時判斷使用的時鐘與測試方式**
-   - **只使用資料庫時鐘**：所有 API 副本與 worker 共用同一個時間，不受各自的時鐘影響。鎖位期限在取得訂單的鎖之後，以另一個敘述的 `clock_timestamp()` 判斷（`backend/app/modules/orders/state.py:105`）；使用 transaction 開始的時間會漏算等待鎖的時間。憑證到期（`backend/app/modules/auth/service.py:105`）、售票期間與發布（`backend/app/modules/events/service.py:17`、`backend/app/modules/events/service.py:79`）也相同。
+   - **只使用資料庫時鐘**：所有 API 副本與 worker 共用同一個時間，不受各自的時鐘影響。鎖位期限在取得訂單的鎖之後，以另一個敘述的 `clock_timestamp()` 判斷（`backend/app/modules/orders/state.py:105`）；使用 transaction 開始的時間會漏算等待鎖的時間。憑證到期（`backend/app/modules/auth/service.py:105`）、售票期間與發布（`backend/app/modules/events/service.py:21`、`backend/app/modules/events/service.py:108`）也相同。
    - **不等待真實時間**：以 SQL 將期限改到過去，再執行操作或背景工作（`backend/tests/support/orders.py:64`）。
    - **時鐘偏移**：將應用程式的時鐘往前、往後各偏移一小時，重跑同一組測試，結果不變。涵蓋逾時釋放（`backend/tests/integration/test_order_expiry.py:26`）、付款結果（`backend/tests/integration/test_payments.py:175`）、付款、取消、查詢、主動查詢，以及售票期間、發布與憑證。
    - **等待鎖的時間**：期限在排隊期間到達時，必須視為逾時（`backend/tests/concurrency/test_order_deadlines.py:31`，售票期間見 `backend/tests/concurrency/test_events.py:76`）。期間訂單必須鎖住而無法以 SQL 修改，因此這是少數等待真實時間（0.5 秒）的測試。
@@ -751,7 +751,7 @@
      - 三種角色逐一送出請求，角色不符時得到 403（`:144`）。
    - **確認測試有效**：以刻意寫錯的路由測試這些檢查本身（`:167`～`:261`）。另由 sub-agent 逐一破壞 14 種規則，例如忘記宣告、誤設為公開、放寬角色，每一種都在啟動或測試時被發現；同一次檢查也找到三個缺口，已補上（`AI_USAGE.md` 第 6 項）。
    - **最容易漏掉的端點**：金流回呼 `POST /payments/callback`。它依設計不需登入，因此通用的檢查只會確認它可以匿名呼叫；忘記驗證簽章時，任何人都能把訂單變成已付款，而正常流程的測試仍全部通過。實際上最初的授權測試就漏掉了這一點。
-   - **範圍**：這些測試只檢查登入與角色。草稿、建立者等物件層級的規則由各模組的測試負責（`backend/tests/integration/test_events.py`）。
+   - **範圍**：這些測試只檢查登入與角色。草稿、建立者等物件層級的規則由各模組的測試負責（活動見 `backend/tests/integration/test_events.py`、`test_event_changes.py` 與 `test_event_list.py`）。
 
 ### Q6　監控數據
 

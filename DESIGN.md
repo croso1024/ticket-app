@@ -60,6 +60,12 @@
 | E9 | 提前結束售票後，使用者無法自行取消已付款的訂單，只能由 Admin 代為取消（B6、A11）；未付款的訂單仍可在期限內付款或取消（B7、B13）。確認視窗須寫明「使用者無法自行取消已付款訂單」與「無法復原」 | 與自然結束售票的規則一致 | 決定 |
 | E10 | 活動資料一併回傳伺服器時間，供開賣倒數使用。提前結束售票時不另外推送，使用者下單收到 `sale_not_open` 後重新取得活動資料 | 與 B24 相同；提前停售很少發生 | 決定 |
 | E11 | 售票結束時間已過（以資料庫時間判斷）的草稿不可發布，須先修改時間 | 發布後不能再改時間（E1），也不能退回草稿（E2），活動將永遠無法販售 | 決定 |
+| E12 | 活動列表的篩選：分類必須完全相同；標題關鍵字不分大小寫，`%` 與 `_` 視為一般文字；開賣時間的範圍包含起點與終點 | 題目未規定。分類與關鍵字沒有索引，符合的活動很少時會讀過所有活動 | 推導 |
+| E13 | 翻頁的保證：開始翻頁時已存在、期間沒有改變的活動剛好出現一次；期間新增的最多出現一次，排在已讀過的位置時不會出現 | 發布後開賣時間即固定（E1），因此只有草稿可能改變順序：依開賣時間排序時，翻頁途中修改草稿的開賣時間，該草稿可能重複或遺漏，只有建立者與 Admin 看得到 | 推導 |
+| E14 | 修改區域時，代碼相同的視為同一個區域，保留座位與原本的順序，只更新票價；新增的區域排在最後 | 區域依建立時的順序排列，不依請求內容的順序 | 推導 |
+| E15 | 修改活動時依序檢查：已發布、`version`、售票期間、匯入、區域已有座位，遇到第一個不符合的即回覆 | 已發布時重新取得活動也無法修改，因此先於 `version_conflict` 回覆 | 推導 |
+| E16 | 修改時沒有提供任何要修改的欄位，回覆 `validation_failed`；內容與原本相同仍視為修改，`version` 照常增加 | 前者多半是誤用；後者不需逐欄比較 | 推導 |
+| E17 | 刪除成功但回應遺失時，重送會得到 `not_found`，前端視為已刪除 | Nginx 在連線中斷時會將 `DELETE` 改送到另一個副本，因此使用者沒有重送也可能遇到。不保留已刪除的紀錄 | 推導 |
 
 ### 座位匯入
 
@@ -343,6 +349,12 @@
 **其他保護**
 
 - **活動的鎖**：發布、修改、匯入等操作以 `FOR NO KEY UPDATE` 鎖定活動，彼此互斥。不使用 `FOR UPDATE`，因為新增訂單時的外鍵檢查會鎖定活動的主鍵（`FOR KEY SHARE`），兩者衝突會讓修改標題等操作擋住所有下單。
+- **刪除活動（E4）**：以 `FOR UPDATE` 鎖定活動，因為上述的鎖擋不住下單。依序為：確認沒有訂單、鎖定活動、重新確認沒有訂單與匯入、刪除。
+  - 先確認是為了不等待：熱賣時隨時都有下單持有活動的鎖，`FOR UPDATE` 可能直到負載停止才取得。
+  - 重新確認是因為等待期間可能有下單完成。外鍵也會阻止刪除，但使用者得到的是系統錯誤。
+  - 已知限制：開賣瞬間、第一筆訂單尚未提交時刪除，仍會等待到沒有進行中的下單為止。期間不影響下單、修改與停售。
+  - 刪除 100,000 個座位約需 0.3 秒（測試用的資料庫，關閉 fsync）。
+- **修改區域**：座位會隨區域一起刪除，資料庫不會阻止，因此鎖定活動後必須先確認要移除的區域沒有座位。新增座位的一方也會鎖定活動。
 - **兩位 Admin 同時停用或降級對方（A10）**：先取得同一把鎖，再重新確認操作者仍是啟用中的 Admin。
 - **建立匯入 job（I3、I6、I7）**：先鎖定活動，再依序判斷重複檔案與進行中的匯入，因此同時上傳相同檔案只會建立一個 job。發布（I1）也鎖定活動，兩者不會交錯。
 - **匯入寫入（I9）**：檢查完整個檔案後，以一個 transaction 寫入全部座位、錯誤與 job 的結果，中斷時全部撤銷。結果若另外提交，在兩者之間被終止時，接手的 worker 會將已寫入的座位全部誤判為重複。
@@ -578,7 +590,7 @@
 
    | 步驟 | 位置 | 說明 |
    |---|---|---|
-   | 驗證登入與角色 | `backend/app/api/authorization.py:93` | 在讀取請求內容之前 |
+   | 驗證登入與角色 | `backend/app/api/authorization.py:100` | 在讀取請求內容之前 |
    | 取得 idempotency key 的鎖，查詢既有結果 | `backend/app/modules/orders/service.py:33` | 見 Q3 第 1 題 |
    | 檢查售票期間，確認座位屬於活動 | `backend/app/modules/orders/service.py:39` | 只讀取，不鎖定座位 |
    | 清理自己的逾時訂單 | `backend/app/modules/orders/service.py:41` | |
@@ -586,7 +598,7 @@
    | **開始取得保護** | `backend/app/modules/orders/service.py:47`，SQL 在 `backend/app/modules/orders/seats.py:77` | `FOR UPDATE SKIP LOCKED` 鎖定座位，並確認仍為 `available` |
    | 建立訂單，座位改為 `held` | `backend/app/modules/orders/service.py:56`、`backend/app/modules/orders/seats.py:116` | 再次確認狀態，張數不符時撤銷全部 |
    | 保存冪等的結果 | `backend/app/modules/orders/service.py:59` | transaction 內的最後一步 |
-   | **釋放保護** | 離開 `backend/app/modules/orders/service.py:32` 的區塊，由 `backend/app/core/database.py:51` 提交 | 提交的同時放開所有的鎖 |
+   | **釋放保護** | 離開 `backend/app/modules/orders/service.py:32` 的區塊，由 `backend/app/core/database.py:52` 提交 | 提交的同時放開所有的鎖 |
 
    - **保護機制**：PostgreSQL 的資料列鎖。取得鎖到提交之間，沒有其他 transaction 能鎖定或修改這些座位；被別人鎖定的座位視為無法購買，不等待。
    - **保證的內容**：一個座位同時只屬於一筆有效的訂單。提交之後，保護由座位的 `held` 狀態與 `order_id` 接手，之後的付款、取消與逾時都先鎖定訂單，且只能變更仍屬於該訂單的座位（`backend/app/modules/orders/seats.py:138`）。
@@ -672,7 +684,7 @@
    - **限制**：第 2 項中金流服務從未收到請求，查詢仍會得到計算出的結果，因此訂單可能在沒有扣款的情況下成立。這是模擬金流不保存紀錄的代價（B22）；真實的金流服務會回覆查無此付款。
 
 3. **逾時判斷使用的時鐘與測試方式**
-   - **只使用資料庫時鐘**：所有 API 副本與 worker 共用同一個時間，不受各自的時鐘影響。鎖位期限在取得訂單的鎖之後，以另一個敘述的 `clock_timestamp()` 判斷（`backend/app/modules/orders/state.py:105`）；使用 transaction 開始的時間會漏算等待鎖的時間。憑證到期（`backend/app/modules/auth/service.py:105`）、售票期間與發布（`backend/app/modules/events/service.py:17`、`backend/app/modules/events/service.py:79`）也相同。
+   - **只使用資料庫時鐘**：所有 API 副本與 worker 共用同一個時間，不受各自的時鐘影響。鎖位期限在取得訂單的鎖之後，以另一個敘述的 `clock_timestamp()` 判斷（`backend/app/modules/orders/state.py:105`）；使用 transaction 開始的時間會漏算等待鎖的時間。憑證到期（`backend/app/modules/auth/service.py:112`）、售票期間與發布（`backend/app/modules/events/service.py:21`、`backend/app/modules/events/service.py:108`）也相同。
    - **不等待真實時間**：以 SQL 將期限改到過去，再執行操作或背景工作（`backend/tests/support/orders.py:64`）。
    - **時鐘偏移**：將應用程式的時鐘往前、往後各偏移一小時，重跑同一組測試，結果不變。涵蓋逾時釋放（`backend/tests/integration/test_order_expiry.py:26`）、付款結果（`backend/tests/integration/test_payments.py:175`）、付款、取消、查詢、主動查詢，以及售票期間、發布與憑證。
    - **等待鎖的時間**：期限在排隊期間到達時，必須視為逾時（`backend/tests/concurrency/test_order_deadlines.py:31`，售票期間見 `backend/tests/concurrency/test_events.py:76`）。期間訂單必須鎖住而無法以 SQL 修改，因此這是少數等待真實時間（0.5 秒）的測試。
@@ -724,16 +736,57 @@
 
 ### Q4　即時推送
 
-1. 推送路徑與順序保證：待補
-2. 漏事件的偵測與恢復：待補
-3. 慢速客戶端的處理：待補
-4. 壓測情境 B 的結果：待補
+1. **推送的完整路徑與順序保證**
+
+   | 步驟 | 位置 | 說明 |
+   |---|---|---|
+   | 寫入事件 | `backend/app/modules/orders/seats.py:158` | 與座位的變更在同一個敘述，因此不會有變更卻沒有事件。此時沒有序號 |
+   | 編號 | `backend/app/modules/realtime/numbering.py:40` | 短週期 worker 每 100 毫秒替已提交的事件補上同一活動內連續的序號 |
+   | 讀取 | `backend/app/modules/realtime/source.py:18` | 每個 API 副本每 200 毫秒以一個查詢，讀取所有有人觀看的活動中較新的事件 |
+   | 推送 | `backend/app/modules/realtime/hub.py:81` | 合併為一則訊息，由該副本的所有訂閱者共用 |
+   | 套用 | `frontend/src/features/seats/sync/seatSync.ts:231` | 檢查序號是否連續，並忽略 `version` 較舊的座位 |
+
+   - **順序由資料庫中的序號決定**，不依賴推送的先後。同一座位的事件在持有座位鎖時寫入，因此編號的順序與變更的順序相同。
+   - **多個 API 副本同時運作時仍成立**：每個副本各自依序讀取相同的序號，不需互相通知。客戶端中斷後連到另一個副本，也以同一套序號接續。
+   - **同一活動同時只能有一個 worker 編號**（`backend/app/modules/realtime/numbering.py:86`）。較早取得 `id` 的 transaction 可能較晚提交，兩個 worker 交錯時會改變已推送的序號。拿掉這個鎖後，`backend/tests/concurrency/test_seat_event_numbering.py:50` 失敗。
+   - **編號途中被 `kill -9`**：尚未提交的編號全部撤銷，由下一個 worker 接續，不重複也不遺漏（`:117`）。
+
+2. **漏事件的偵測與恢復**
+
+   | 情況 | 如何得知 | 如何恢復 |
+   |---|---|---|
+   | 中間漏了一則 | 訊息的 `from_seq` 大於「本地序號 + 1」 | 重新取得座位狀態 |
+   | 漏了最後一則 | 每 5 秒的 `heartbeat` 帶有目前的序號 | 同上 |
+   | 斷線，或連線中斷卻沒有關閉 | 收到關閉，或 15 秒沒有任何訊息（R6） | 重新連線後，重新取得座位狀態 |
+   | 訊息在途中積壓 | `heartbeat` 由送出到收到的時間增加 5 秒以上（R9） | 同上 |
+   | 事件尚未編號，或 API 讀不到資料庫 | `heartbeat` 帶 `delayed: true`（R5、R7） | 顯示「座位狀態可能延遲」，恢復後自動補上 |
+
+   - **重新取得不會有空隙**：先訂閱再接受連線（`backend/app/modules/realtime/router.py:93`），客戶端則先連線再取得狀態，期間的事件先暫存。序號與座位狀態取自同一個快照（`backend/app/modules/realtime/seat_maps.py:37`），因此接續的位置一定正確。
+   - **測試**：以前端真正的同步邏輯連線到 Gateway、兩個 API 副本與 worker，在持續搶票時反覆斷線，最後逐一比對座位（`frontend/src/test/seatStream.test.ts`）。前端會自行修復漏掉的事件，因此另有不容許任何空隙的客戶端，確認伺服器從未漏送（`backend/tests/concurrency/test_seat_stream.py:36`）。
+   - **確認測試有效**：將「先訂閱」改為接受連線之後才訂閱，或將序號與狀態分成兩個敘述讀取，測試都會失敗。
+
+3. **慢速客戶端**：捨棄積壓的事件，要求重新取得完整的座位狀態。
+   - **做法**：同一活動的所有連線共用最近 25 則訊息（約 5 秒）。落後更多的客戶端直接跳到最新的位置，並收到 `resync`（`backend/app/modules/realtime/channel.py:97`）。
+   - **捨棄的**是中間過程，以及一次約 50KB 的重新取得。**換來的**是應用程式內的記憶體不隨客戶端的快慢增加，且一個慢速的客戶端不影響其他人。
+   - **只靠伺服器的上限不夠**：訊息交給作業系統後就無法收回，伺服器也不知道客戶端是否已收到。獨立審查時實測，經由 Gateway 可積壓 20 秒以上而不觸發上限，畫面卻顯示「即時更新中」。因此另由前端比較 `heartbeat` 的時間（R9）。
+   - **最壞的情況**：
+
+     | 客戶端 | 畫面落後多久而沒有提示 | 之後 |
+     |---|---|---|
+     | 接收緩慢 | 約 5～10 秒：積壓達 5 秒後，由下一則 `heartbeat` 發現 | 重新連線，期間顯示「連線中斷」 |
+     | 完全收不到 | 最多 15 秒（R6） | 同上 |
+
+     期間可能將已售出的座位顯示為可購買，反之亦然。下單時由資料庫判斷，因此不會賣錯，使用者最多得到「座位已被選走」。
+   - 實測每秒產生約 95KB 的訊息、客戶端每秒只能接收 60KB 時，於第 14 秒落後達 5.1 秒並重新連線。
+
+4. **壓測情境 B 的結果**：待補
 
 ### Q5　權限與憑證失效
 
 1. 憑證立即失效的方式與成本
-   - **方式**：憑證為隨機 token，資料庫只存 SHA-256 雜湊值。每個請求都查詢一次憑證與帳號，不使用快取（`backend/app/modules/auth/service.py:105`）。登出刪除該憑證（`:96`）；停用與修改角色時，在同一個 transaction 刪除該使用者的所有憑證（`:123`、`:136`）。
+   - **方式**：憑證為隨機 token，資料庫只存 SHA-256 雜湊值。每個請求都查詢一次憑證與帳號，不使用快取（`backend/app/modules/auth/service.py:112`）。登出刪除該憑證（`:107`）；停用與修改角色時，在同一個 transaction 刪除該使用者的所有憑證（`:163`、`:150`）。
    - **登入與停用同時發生**：登入在建立憑證前以 `FOR SHARE` 鎖定帳號並重新確認狀態（`:76`），否則停用的一方刪不到尚未建立的憑證。移除此鎖後，`backend/tests/concurrency/test_accounts.py:46` 失敗。
+   - **即時連線**：建立後不會再經過授權檢查，因此每個 API 副本每 3 秒以一個查詢確認所有連線的憑證，失效時以 `4401` 關閉（`backend/app/modules/realtime/hub.py:123`）。因此最長約 3 秒不一致，期間只看得到公開的座位狀態。測試涵蓋登出、停用、修改角色與到期，並確認登出只中斷該裝置（`backend/tests/integration/test_seat_stream.py:202`）。
    - **測試**：登出、停用、修改角色後，同一個憑證的下一個請求都得到 401（`backend/tests/integration/test_accounts.py:177`、`:194`、`:209`）；在另一個 API 副本上同樣立即生效（`:229`，以及經由 Gateway 的 `test_stack.py`）。
    - **成本**：與只差在授權的相同端點比較，單一 API 程序每個請求多約 0.5～0.7 ms 的 CPU。
 
@@ -753,7 +806,7 @@
    - **執行時不檢查使用者**，但寫入前會重新鎖定活動，並確認仍是草稿（`backend/app/modules/seat_import/jobs.py:174`）。
    - **測試**：建立 job 後停用帳號，匯入仍完成（`backend/tests/integration/test_imports.py:191`）。
 3. 系統性的授權驗證
-   - **宣告**：每個端點以 `@requires`、`@requires_login` 或 `@public` 標示授權規則（`backend/app/api/authorization.py:48`），並在讀取請求內容之前檢查（`:92`）。
+   - **宣告**：每個端點以 `@requires`、`@requires_login` 或 `@public` 標示授權規則（`backend/app/api/authorization.py:55`），並在讀取請求內容之前檢查（`:100`）。即時連線的檢查包在端點的函式外（`:137`）。
    - **啟動時**：沒有宣告，或使用不會執行檢查的方式註冊路由時，拒絕啟動（`:83`、`:152`）。
    - **測試**：列出程式實際註冊的所有路由，與 [docs/API.md](docs/API.md) 的端點表比對，因此新增的端點會自動納入（`backend/tests/integration/test_authorization.py`）：
      - 宣告的角色與端點表相同（`:123`）。
@@ -761,7 +814,7 @@
      - 三種角色逐一送出請求，角色不符時得到 403（`:144`）。
    - **確認測試有效**：以刻意寫錯的路由測試這些檢查本身（`:167`～`:261`）。另由 sub-agent 逐一破壞 14 種規則，例如忘記宣告、誤設為公開、放寬角色，每一種都在啟動或測試時被發現；同一次檢查也找到三個缺口，已補上（`AI_USAGE.md` 第 6 項）。
    - **最容易漏掉的端點**：金流回呼 `POST /payments/callback`。它依設計不需登入，因此通用的檢查只會確認它可以匿名呼叫；忘記驗證簽章時，任何人都能把訂單變成已付款，而正常流程的測試仍全部通過。實際上最初的授權測試就漏掉了這一點。
-   - **範圍**：這些測試只檢查登入與角色。草稿、建立者等物件層級的規則由各模組的測試負責（`backend/tests/integration/test_events.py`）。
+   - **範圍**：這些測試只檢查登入與角色。草稿、建立者等物件層級的規則由各模組的測試負責（活動見 `backend/tests/integration/test_events.py`、`test_event_changes.py` 與 `test_event_list.py`）。
 
 ### Q6　監控數據
 

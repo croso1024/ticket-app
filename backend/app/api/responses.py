@@ -118,6 +118,7 @@ _FIELD_MESSAGES = {
     "string_too_short": "至少需要 {min_length} 個字元",
     "string_too_long": "最多 {max_length} 個字元",
     "string_pattern_mismatch": "格式不正確",
+    "bool_parsing": "必須是 true 或 false",
     "int_type": "必須是整數",
     "int_parsing": "必須是整數",
     "int_from_float": "必須是整數",

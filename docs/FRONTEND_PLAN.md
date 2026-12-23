@@ -5,7 +5,7 @@
 ## 目前狀態
 
 - **已完成**：第一輪的所有項目，皆以真正的 API 經由 Gateway 驗收。
-- **第二輪**：監控、使用者、日誌的畫面已在 `feat/monitoring` 完成，其餘待設計稿完成後開始，見[第二輪](#第二輪)。
+- **第二輪**：監控、使用者、日誌的畫面已完成，其餘依階段進行中，見[第二輪](#第二輪)。
 - **最後核對的版本**：`main` 的 `484ccb1`（已合併後端第 4、5 項）。開始新的項目前，以 `git diff 484ccb1 main -- docs/API.md DESIGN.md` 查看規格的變更。
 
 ## 結論
@@ -59,25 +59,35 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 
 ### 第二輪
 
-以 `feat/monitoring` 為基礎，並以該分支的 `docs/API.md` 與 `DESIGN.md` 為準。
+於 `claude/epic-pascal-0dyatc` 進行，以 `main` 的 `7438694` 為基礎。決定見 `DESIGN.md` 的 U18～U25。
 
-| 畫面 | 狀態 | 設計稿 | 程式 |
-|---|---|---|---|
-| 監控與告警 `/admin/monitor` | 已完成，以真正的 API 確認 | 有 | `src/features/monitoring/` |
-| 使用者 `/admin/users`、日誌 `/admin/logs` | 已完成，以真正的 API 確認 | 待補繪，依現有的畫面 | `src/features/admin/` |
-| 建立與修改活動，包含區域與票價、`version_conflict` | 未開始，後端已完成 | 待繪製 | |
-| 發布與刪除活動、自己的草稿列表 | 未開始，後端已完成 | 待繪製 | |
-| 座位匯入：上傳、進度、錯誤報告 | 未開始，後端已完成 | 待繪製 | |
-| 報表匯出：選擇時區、進度、下載、刪除 | 未開始，後端已完成 | 待繪製 | |
-| Admin 訂單管理 | 未開始，後端已完成 | 待繪製 | |
-| 登入、註冊、活動列表、我的訂單 | 第一輪已完成 | 待補繪，依現有的畫面 | `src/features/auth/`、`events/`、`orders/` |
-| 錯誤提示：`event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`、`too_many_exports` | 隨對應的畫面加入 | 待補繪 | |
+依下列階段順序進行，每個階段完成測試與獨立 review 後 commit 並 push，因此可由任一階段接手：
+
+| 階段 | 內容 | 狀態 |
+|---|---|---|
+| 0. 基礎 | 本次的決定、退款的告警門檻（M11）、`request` 支援 `DELETE` 與上傳、`canManageEvent` 與 `canExportReports`、錯誤提示 | 進行中 |
+| 1. 設計稿 | 活動管理、座位匯入、報表、Admin 訂單、入口、缺少的錯誤提示 | 進行中，完成後由使用者確認 |
+| 2. 報表 | `/events/:eventId/reports`：選擇時區、進度、下載、刪除 | 未開始 |
+| 3. 活動管理 | `/events/new`、`/events/:eventId/manage`：建立、修改、發布、刪除，以及列表的「我的活動」 | 未開始 |
+| 4. 座位匯入 | 位於管理頁：上傳、結果、錯誤報告、匯入紀錄。完成後以真正的 API 驗收「建立 → 匯入 → 發布 → 購票 → 報表」 | 未開始 |
+| 5. Admin 訂單 | `/admin/orders`，以及 Admin 查看他人訂單時的文字 | 未開始 |
+| 6. 收尾 | 補繪登入、註冊、活動列表、我的訂單、使用者、日誌的設計稿（依現有畫面），更新 `README.md` | 未開始 |
+
+**實作時必須處理**
+
+- 座位配置的快取在活動發布後不再更新。匯入與發布成功後，必須讓 `['seats', 'layout', 活動編號]` 失效，否則先開過草稿的活動頁會一直顯示沒有座位。
+- 修改活動時只送出有變更的欄位。匯入中或發布後，只要內容包含 `zones` 就會被拒絕，即使沒有改變。
+- `validation_failed` 的欄位為 `zones.0.price` 的格式；整體的錯誤為 `zones` 或 `body`，沒有對應的輸入框。
+- 發布時對方已修改為 `version_conflict`；修改區域或時間時對方已發布，則為 `event_already_published`（E15）。
+- 匯入的驗證階段沒有 `total_rows`，不可顯示百分比。上傳前先檢查檔案大小。
+- 相同檔案會得到先前的 job：新的 job 一定是 `pending`，因此回應的 `finished_at` 不為 `null` 時即為先前的結果。
 
 **可沿用的部分**
 
+- **權限**：`canManageEvent` 與 `canExportReports`，位於 `features/auth/session.ts`。
 - **Admin 的頁面**：放在 `routes.tsx` 的 `RequireAdmin` 之下，並以 `isAdmin` 決定是否顯示導覽連結。`nginx.conf` 已包含 `/admin`；新增其他第一層路徑時必須同步修改，由 `routes.test.ts` 檢查。
-- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`。匯入、報表、活動管理的 `error.code` 尚未加入 `shared/errors/messages.ts`。
-- **`request`**：支援 `GET`、`POST`、`PATCH`。修改活動、刪除、上傳檔案與下載報表需要另外擴充。
+- **元件**：狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `ErrorNotice`。
+- **`request`**：內容為 `FormData` 時以 multipart 傳送，並以 `timeoutMs` 放寬時間。下載使用一般的連結（U24）。
 - **mock**：`VITE_MOCK` 新增 `monitoring` 與 `admin`。在 console 以 `mockMonitoring.scene = 'stale'` 切換監控頁的狀態。
 - 使用者與日誌若之後有設計稿，只需調整外觀，行為的測試可以保留。
 

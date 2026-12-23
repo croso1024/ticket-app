@@ -1,4 +1,4 @@
-"""報表的端點與執行結果（P1～P10）。"""
+"""報表的端點與執行結果（P1～P11）。"""
 
 from datetime import datetime, timedelta
 
@@ -362,7 +362,7 @@ async def test_job_that_never_finishes_is_abandoned(sql, worker, owner, event, m
         await sql.execute("ALTER TABLE export_chunks DROP CONSTRAINT broken")
     abandoned = await get_export(owner, job)
     assert (abandoned["status"], abandoned["failure_reason"]) == ("failed", "internal_error")
-    assert not (jobs.WORK_DIRECTORY / str(job["id"])).exists()
+    assert not list(jobs.WORK_DIRECTORY.glob("*"))
     assert (await create_export(owner, event))["id"] != job["id"]
     assert await run_task(worker, TASK_NAME)
 

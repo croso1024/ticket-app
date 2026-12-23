@@ -135,7 +135,7 @@ async def _run(runtime: Runtime, connection: AsyncConnection, job: Row) -> None:
         runtime.logs.error("export_abandoned", **details)
         return
     try:
-        async with _work_directory(job.id) as directory:
+        async with _work_directory(job.id, job.attempts) as directory:
             path, order_count = await _generate(runtime.db, connection, job, directory)
             file_size = await _save(connection, job.id, path)
         await _finish(connection, job.id, order_count, file_size)
@@ -357,11 +357,19 @@ async def _delete_chunks(connection: AsyncConnection, job_id: int) -> None:
 
 
 @asynccontextmanager
-async def _work_directory(job_id: int) -> AsyncIterator[Path]:
-    """只供持有 job 的鎖時使用。先前被終止時留下的檔案一併清除。"""
-    directory = WORK_DIRECTORY / str(job_id)
-    await _in_thread(shutil.rmtree, directory, True)
-    await _in_thread(lambda: directory.mkdir(parents=True))
+async def _work_directory(job_id: int, attempt: int) -> AsyncIterator[Path]:
+    """只供持有 job 的鎖時使用。先前被終止時留下的檔案一併清除。
+
+    每次執行使用不同的目錄：失去鎖的 worker 可能還不知道已被接手，結束時不可刪除接手者的檔案。
+    """
+    directory = WORK_DIRECTORY / f"{job_id}-{attempt}"
+
+    def prepare() -> None:
+        for leftover in WORK_DIRECTORY.glob(f"{job_id}-*"):
+            shutil.rmtree(leftover, ignore_errors=True)
+        directory.mkdir(parents=True)
+
+    await _in_thread(prepare)
     try:
         yield directory
     finally:

@@ -240,6 +240,44 @@ async def test_worker_that_lost_its_lock_cannot_write(sql, owner, event, workers
     await check_report(sql, owner, job)
 
 
+async def test_worker_that_lost_its_lock_keeps_the_files_of_the_other(
+    sql, owner, event, workers, monkeypatch
+):
+    """產生檔案期間不使用資料庫，因此失去鎖的 worker 不會立即察覺。它結束時，接手者仍在執行。"""
+    first, second = workers
+    await add_orders(sql, event, 10)
+    job = await create_export(owner, event)
+    loop = asyncio.get_running_loop()
+    finishing, proceed = asyncio.Event(), threading.Event()
+    finish = ReportWorkbook.finish
+
+    def finish_later(*arguments, **options):
+        if not finishing.is_set():
+            loop.call_soon_threadsafe(finishing.set)
+            proceed.wait(10)
+        return finish(*arguments, **options)
+
+    monkeypatch.setattr(ReportWorkbook, "finish", finish_later)
+    lost = asyncio.create_task(run_task(first, TASK_NAME))
+    await finishing.wait()
+    await sql.execute("""
+        SELECT pg_terminate_backend(pid) FROM pg_locks
+        WHERE locktype = 'advisory' AND granted
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+    """)
+    await wait_until_equal(lambda: held_locks(sql), 0)
+    with pause_at(Checkpoint.EXPORT_BATCH_WRITTEN) as gate:
+        running = asyncio.create_task(run_task(second, TASK_NAME))
+        await gate.reached()
+        proceed.set()
+        with pytest.raises(Exception):  # noqa: B017 - 檔案已被清除，或連線已中斷
+            await lost
+        gate.release()
+        assert await running
+    await check_report(sql, owner, job)
+    assert not list(jobs.WORK_DIRECTORY.glob("*"))
+
+
 async def test_two_workers_clean_up_simultaneously(sql, owner, event, workers):
     await create_export(owner, event)
     assert await run_task(workers[0], TASK_NAME)
@@ -364,4 +402,4 @@ async def test_killed_worker_is_taken_over(
     size = await sql.fetchval("SELECT sum(octet_length(data)) FROM export_chunks")
     assert size == await sql.fetchval("SELECT file_size FROM export_jobs")
     await check_report(sql, owner, job)
-    assert not (jobs.WORK_DIRECTORY / str(job["id"])).exists()
+    assert not list(jobs.WORK_DIRECTORY.glob("*"))

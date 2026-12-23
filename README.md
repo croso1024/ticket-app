@@ -2,7 +2,7 @@
 
 讓大量使用者同時搶購有限座位的活動搶票平台，並附有供營運人員與管理者使用的即時流量監控後台。
 
-> 功能已全部完成，正式壓測尚未進行。進度見 [docs/PLAN.md](docs/PLAN.md)。
+> 功能與正式壓測皆已完成，壓測結果見 [LOADTEST.md](LOADTEST.md)。進度見 [docs/PLAN.md](docs/PLAN.md)。
 
 ## 本地運行與 Docker 部署
 
@@ -157,7 +157,6 @@ docker compose exec api python -m app.tools.consistency
 
 ## 已知問題與未完成項目
 
-- 尚未進行正式壓測（[LOADTEST.md](LOADTEST.md)）。
 - Admin 代為取消未付款的訂單時，購買人若在同一瞬間付款成功，會直接退款（`DESIGN.md` U28）。
 - 即時座位圖的訊息不壓縮，觀看人數很多時流量較大（`DESIGN.md`「即時座位圖」）。
 - 下單使用的 idempotency key 不會自動清除（`DESIGN.md` B32）。

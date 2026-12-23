@@ -78,8 +78,25 @@ test('同一個參數可重複指定，未提供的參數不送出', async () =>
 })
 
 test('204 沒有內容', async () => {
-  server.use(http.post(api('/x'), () => new HttpResponse(null, { status: 204 })))
-  await expect(request('POST', '/x')).resolves.toBeUndefined()
+  server.use(http.delete(api('/x'), () => new HttpResponse(null, { status: 204 })))
+  await expect(request('DELETE', '/x')).resolves.toBeUndefined()
+})
+
+test('FormData 以 multipart 傳送，且可放寬時間上限', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout')
+  let contentType: string | null = null
+  server.use(
+    http.post(api('/x'), ({ request }) => {
+      contentType = request.headers.get('Content-Type')
+      return HttpResponse.json({})
+    }),
+  )
+  const body = new FormData()
+  body.set('mode', 'skip_invalid')
+  await request('POST', '/x', { body, timeoutMs: 60_000 })
+  // 沒有 boundary 時後端無法解析
+  expect(contentType).toMatch(/^multipart\/form-data; ?boundary=.+/)
+  expect(timeout).toHaveBeenCalledWith(60_000)
 })
 
 test('欄位錯誤只取出格式正確的項目', () => {

@@ -71,9 +71,13 @@ export interface Order extends OrderContent {
   server_time: string
 }
 
-export interface Page<T> {
+/** 沒有倒數的列表不含 `server_time`。 */
+export interface CursorPage<T> {
   items: T[]
   next_cursor: string | null
+}
+
+export interface Page<T> extends CursorPage<T> {
   server_time: string
 }
 

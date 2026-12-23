@@ -8,25 +8,30 @@ export const REQUEST_TIMEOUT_MS = 15_000
 type QueryValue = string | number | boolean | readonly string[] | undefined
 
 export interface RequestOptions {
+  /** `FormData` 以 multipart 傳送，其餘為 JSON。 */
   body?: unknown
   query?: Record<string, QueryValue>
   headers?: Record<string, string>
   signal?: AbortSignal
+  /** 包含傳送內容的時間，上傳檔案時必須放寬。 */
+  timeoutMs?: number
 }
 
 export async function request<T>(
-  method: 'GET' | 'POST' | 'PATCH',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
-  { body, query, headers, signal }: RequestOptions = {},
+  { body, query, headers, signal, timeoutMs = REQUEST_TIMEOUT_MS }: RequestOptions = {},
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const timeout = AbortSignal.timeout(timeoutMs)
+  // multipart 的 Content-Type 含有分隔字串，必須由瀏覽器產生
+  const isJson = body !== undefined && !(body instanceof FormData)
   let response: Response
   let text: string
   try {
     response = await fetch(buildUrl(path, query), {
       method,
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(isJson && { 'Content-Type': 'application/json' }), ...headers },
+      body: isJson ? JSON.stringify(body) : (body as FormData | undefined),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     text = await response.text()
@@ -44,7 +49,8 @@ export async function request<T>(
   }
 }
 
-function buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
+/** 也用於以連結下載檔案。 */
+export function buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
   const url = new URL(API_PREFIX + path, window.location.origin)
   for (const [name, value] of Object.entries(query)) {
     if (value === undefined) continue

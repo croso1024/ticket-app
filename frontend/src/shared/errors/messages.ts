@@ -40,6 +40,31 @@ const NOTICES: Record<string, Notice> = {
   },
   not_found: { tone: 'info', title: '找不到這個頁面', body: '內容不存在，或你沒有查看的權限。' },
   validation_failed: { tone: 'error', title: '有欄位需要修正', body: '請依欄位下方的說明修改。' },
+  version_conflict: {
+    tone: 'warning',
+    title: '這場活動剛被其他人修改',
+    body: '你的內容尚未儲存。請先查看最新版本，再重新套用你的修改。',
+  },
+  import_in_progress: {
+    tone: 'warning',
+    title: '座位匯入進行中',
+    body: '匯入完成後，才能發布、刪除活動、修改區域或開始另一個匯入。',
+  },
+  event_has_no_seats: {
+    tone: 'error',
+    title: '還沒有座位，無法發布',
+    body: '請先匯入至少一個座位。',
+  },
+  event_has_orders: {
+    tone: 'error',
+    title: '已有訂單，無法刪除活動',
+    body: '包含已取消與逾時的訂單。',
+  },
+  file_too_large: {
+    tone: 'error',
+    title: '檔案超過 20MB',
+    body: '請縮小檔案後重新上傳。單一檔案最多 100,000 列。',
+  },
   internal_error: SYSTEM_ERROR,
   service_unavailable: {
     tone: 'error',

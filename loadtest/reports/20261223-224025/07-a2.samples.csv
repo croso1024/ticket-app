@@ -1,0 +1,225 @@
+1798037426,ticket-app-loadtest-k6-run-2ddb155cda8d,22.41%,1.062GiB / 15.66GiB
+1798037426,ticket-app-loadtest-api-1,100.71%,109.2MiB / 512MiB
+1798037426,ticket-app-loadtest-worker-batch-1,0.07%,63.51MiB / 512MiB
+1798037426,ticket-app-loadtest-api-2,100.24%,102.2MiB / 512MiB
+1798037426,ticket-app-loadtest-worker-short-1,2.61%,63.95MiB / 15.66GiB
+1798037426,ticket-app-loadtest-gateway-1,12.90%,64.14MiB / 15.66GiB
+1798037426,ticket-app-loadtest-payment-service-1,50.47%,51.5MiB / 15.66GiB
+1798037426,ticket-app-loadtest-postgres-1,74.71%,399.9MiB / 15.66GiB
+1798037428,db,2,0,13,40
+1798037428,ticket-app-loadtest-k6-run-2ddb155cda8d,22.17%,1.063GiB / 15.66GiB
+1798037428,ticket-app-loadtest-api-1,100.46%,110.2MiB / 512MiB
+1798037428,ticket-app-loadtest-worker-batch-1,0.07%,63.42MiB / 512MiB
+1798037428,ticket-app-loadtest-api-2,93.90%,101.6MiB / 512MiB
+1798037428,ticket-app-loadtest-worker-short-1,16.20%,64.57MiB / 15.66GiB
+1798037428,ticket-app-loadtest-gateway-1,11.17%,63.86MiB / 15.66GiB
+1798037428,ticket-app-loadtest-payment-service-1,47.38%,51.5MiB / 15.66GiB
+1798037428,ticket-app-loadtest-postgres-1,96.75%,459.2MiB / 15.66GiB
+1798037430,db,3,0,20,40
+1798037430,ticket-app-loadtest-k6-run-2ddb155cda8d,20.99%,1.064GiB / 15.66GiB
+1798037430,ticket-app-loadtest-api-1,100.29%,110.4MiB / 512MiB
+1798037430,ticket-app-loadtest-worker-batch-1,0.07%,63.56MiB / 512MiB
+1798037430,ticket-app-loadtest-api-2,99.78%,103.3MiB / 512MiB
+1798037430,ticket-app-loadtest-worker-short-1,17.05%,64.86MiB / 15.66GiB
+1798037430,ticket-app-loadtest-gateway-1,9.91%,63.24MiB / 15.66GiB
+1798037430,ticket-app-loadtest-payment-service-1,40.22%,51.86MiB / 15.66GiB
+1798037430,ticket-app-loadtest-postgres-1,88.86%,459.3MiB / 15.66GiB
+1798037432,db,2,0,18,40
+1798037432,ticket-app-loadtest-k6-run-2ddb155cda8d,20.92%,1.067GiB / 15.66GiB
+1798037432,ticket-app-loadtest-api-1,111.08%,123.9MiB / 512MiB
+1798037432,ticket-app-loadtest-worker-batch-1,0.06%,63.46MiB / 512MiB
+1798037432,ticket-app-loadtest-api-2,111.09%,104.6MiB / 512MiB
+1798037432,ticket-app-loadtest-worker-short-1,8.36%,64.86MiB / 15.66GiB
+1798037432,ticket-app-loadtest-gateway-1,9.64%,62.88MiB / 15.66GiB
+1798037432,ticket-app-loadtest-payment-service-1,37.65%,52.12MiB / 15.66GiB
+1798037432,ticket-app-loadtest-postgres-1,79.79%,463.3MiB / 15.66GiB
+1798037434,db,2,0,20,40
+1798037434,ticket-app-loadtest-k6-run-2ddb155cda8d,21.20%,1.068GiB / 15.66GiB
+1798037434,ticket-app-loadtest-api-1,100.38%,111.5MiB / 512MiB
+1798037434,ticket-app-loadtest-worker-batch-1,0.07%,63.21MiB / 512MiB
+1798037434,ticket-app-loadtest-api-2,98.90%,102.7MiB / 512MiB
+1798037434,ticket-app-loadtest-worker-short-1,6.41%,64.89MiB / 15.66GiB
+1798037434,ticket-app-loadtest-gateway-1,10.27%,62.87MiB / 15.66GiB
+1798037434,ticket-app-loadtest-payment-service-1,56.47%,52.2MiB / 15.66GiB
+1798037434,ticket-app-loadtest-postgres-1,78.86%,460.2MiB / 15.66GiB
+1798037436,db,3,0,17,40
+1798037436,ticket-app-loadtest-k6-run-2ddb155cda8d,20.91%,1.068GiB / 15.66GiB
+1798037436,ticket-app-loadtest-api-1,102.67%,112.1MiB / 512MiB
+1798037436,ticket-app-loadtest-worker-batch-1,0.08%,63.36MiB / 512MiB
+1798037436,ticket-app-loadtest-api-2,93.84%,101.9MiB / 512MiB
+1798037436,ticket-app-loadtest-worker-short-1,11.61%,64.92MiB / 15.66GiB
+1798037436,ticket-app-loadtest-gateway-1,11.48%,61.73MiB / 15.66GiB
+1798037436,ticket-app-loadtest-payment-service-1,48.86%,53.05MiB / 15.66GiB
+1798037436,ticket-app-loadtest-postgres-1,79.96%,460.9MiB / 15.66GiB
+1798037438,db,1,0,17,40
+1798037438,ticket-app-loadtest-k6-run-2ddb155cda8d,83.35%,1.069GiB / 15.66GiB
+1798037438,ticket-app-loadtest-api-1,100.71%,114.7MiB / 512MiB
+1798037438,ticket-app-loadtest-worker-batch-1,0.06%,63.52MiB / 512MiB
+1798037438,ticket-app-loadtest-api-2,90.55%,101.6MiB / 512MiB
+1798037438,ticket-app-loadtest-worker-short-1,12.74%,64.97MiB / 15.66GiB
+1798037438,ticket-app-loadtest-gateway-1,10.06%,61.6MiB / 15.66GiB
+1798037438,ticket-app-loadtest-payment-service-1,38.83%,53.05MiB / 15.66GiB
+1798037438,ticket-app-loadtest-postgres-1,78.93%,461MiB / 15.66GiB
+1798037440,db,2,0,15,40
+1798037440,ticket-app-loadtest-k6-run-2ddb155cda8d,20.99%,1.071GiB / 15.66GiB
+1798037440,ticket-app-loadtest-api-1,101.69%,115.1MiB / 512MiB
+1798037440,ticket-app-loadtest-worker-batch-1,0.06%,63.68MiB / 512MiB
+1798037440,ticket-app-loadtest-api-2,92.30%,101.6MiB / 512MiB
+1798037440,ticket-app-loadtest-worker-short-1,16.14%,64.97MiB / 15.66GiB
+1798037440,ticket-app-loadtest-gateway-1,10.10%,61.59MiB / 15.66GiB
+1798037440,ticket-app-loadtest-payment-service-1,48.45%,53.34MiB / 15.66GiB
+1798037440,ticket-app-loadtest-postgres-1,80.25%,460.6MiB / 15.66GiB
+1798037442,db,2,0,8,40
+1798037442,ticket-app-loadtest-k6-run-2ddb155cda8d,20.05%,1.071GiB / 15.66GiB
+1798037442,ticket-app-loadtest-api-1,96.79%,114.3MiB / 512MiB
+1798037442,ticket-app-loadtest-worker-batch-1,0.07%,63.58MiB / 512MiB
+1798037442,ticket-app-loadtest-api-2,104.66%,102.5MiB / 512MiB
+1798037442,ticket-app-loadtest-worker-short-1,8.77%,65.05MiB / 15.66GiB
+1798037442,ticket-app-loadtest-gateway-1,9.37%,62.2MiB / 15.66GiB
+1798037442,ticket-app-loadtest-payment-service-1,36.35%,53.34MiB / 15.66GiB
+1798037442,ticket-app-loadtest-postgres-1,77.36%,460.2MiB / 15.66GiB
+1798037444,db,2,0,14,40
+1798037444,ticket-app-loadtest-k6-run-2ddb155cda8d,20.20%,1.071GiB / 15.66GiB
+1798037444,ticket-app-loadtest-api-1,112.83%,115.8MiB / 512MiB
+1798037444,ticket-app-loadtest-worker-batch-1,0.06%,63.74MiB / 512MiB
+1798037444,ticket-app-loadtest-api-2,89.31%,101.6MiB / 512MiB
+1798037444,ticket-app-loadtest-worker-short-1,16.14%,65.04MiB / 15.66GiB
+1798037444,ticket-app-loadtest-gateway-1,9.52%,62.05MiB / 15.66GiB
+1798037444,ticket-app-loadtest-payment-service-1,39.18%,53.34MiB / 15.66GiB
+1798037444,ticket-app-loadtest-postgres-1,77.39%,460.7MiB / 15.66GiB
+1798037446,db,0,0,13,40
+1798037446,ticket-app-loadtest-k6-run-2ddb155cda8d,21.21%,1.074GiB / 15.66GiB
+1798037446,ticket-app-loadtest-api-1,98.94%,114.8MiB / 512MiB
+1798037446,ticket-app-loadtest-worker-batch-1,0.07%,63.64MiB / 512MiB
+1798037446,ticket-app-loadtest-api-2,90.54%,101.5MiB / 512MiB
+1798037446,ticket-app-loadtest-worker-short-1,12.13%,65.08MiB / 15.66GiB
+1798037446,ticket-app-loadtest-gateway-1,10.68%,61.78MiB / 15.66GiB
+1798037446,ticket-app-loadtest-payment-service-1,39.28%,52.81MiB / 15.66GiB
+1798037446,ticket-app-loadtest-postgres-1,78.32%,460.8MiB / 15.66GiB
+1798037448,db,7,0,9,40
+1798037448,ticket-app-loadtest-k6-run-2ddb155cda8d,21.17%,1.074GiB / 15.66GiB
+1798037448,ticket-app-loadtest-api-1,100.74%,114.1MiB / 512MiB
+1798037448,ticket-app-loadtest-worker-batch-1,0.07%,63.58MiB / 512MiB
+1798037448,ticket-app-loadtest-api-2,90.53%,101.8MiB / 512MiB
+1798037448,ticket-app-loadtest-worker-short-1,18.68%,65.27MiB / 15.66GiB
+1798037448,ticket-app-loadtest-gateway-1,9.66%,61.77MiB / 15.66GiB
+1798037448,ticket-app-loadtest-payment-service-1,39.29%,52.62MiB / 15.66GiB
+1798037448,ticket-app-loadtest-postgres-1,80.36%,460.9MiB / 15.66GiB
+1798037450,db,1,0,18,40
+1798037450,ticket-app-loadtest-k6-run-2ddb155cda8d,19.67%,1.074GiB / 15.66GiB
+1798037450,ticket-app-loadtest-api-1,102.02%,115.6MiB / 512MiB
+1798037450,ticket-app-loadtest-worker-batch-1,0.07%,63.97MiB / 512MiB
+1798037450,ticket-app-loadtest-api-2,91.25%,101.5MiB / 512MiB
+1798037450,ticket-app-loadtest-worker-short-1,4.28%,65.36MiB / 15.66GiB
+1798037450,ticket-app-loadtest-gateway-1,9.24%,61.77MiB / 15.66GiB
+1798037450,ticket-app-loadtest-payment-service-1,48.68%,52.96MiB / 15.66GiB
+1798037450,ticket-app-loadtest-postgres-1,71.34%,461.3MiB / 15.66GiB
+1798037452,db,1,0,17,40
+1798037452,ticket-app-loadtest-k6-run-2ddb155cda8d,21.68%,1.077GiB / 15.66GiB
+1798037452,ticket-app-loadtest-api-1,102.69%,114.2MiB / 512MiB
+1798037452,ticket-app-loadtest-worker-batch-1,0.07%,63.97MiB / 512MiB
+1798037452,ticket-app-loadtest-api-2,101.77%,112.5MiB / 512MiB
+1798037452,ticket-app-loadtest-worker-short-1,18.17%,65.46MiB / 15.66GiB
+1798037452,ticket-app-loadtest-gateway-1,10.02%,61.33MiB / 15.66GiB
+1798037452,ticket-app-loadtest-payment-service-1,40.17%,52.83MiB / 15.66GiB
+1798037452,ticket-app-loadtest-postgres-1,81.87%,461MiB / 15.66GiB
+1798037455,db,4,0,20,40
+1798037454,ticket-app-loadtest-k6-run-2ddb155cda8d,23.09%,1.08GiB / 15.66GiB
+1798037454,ticket-app-loadtest-api-1,118.06%,114.3MiB / 512MiB
+1798037454,ticket-app-loadtest-worker-batch-1,0.08%,63.64MiB / 512MiB
+1798037454,ticket-app-loadtest-api-2,94.42%,102.2MiB / 512MiB
+1798037454,ticket-app-loadtest-worker-short-1,18.49%,65.77MiB / 15.66GiB
+1798037454,ticket-app-loadtest-gateway-1,10.61%,61.57MiB / 15.66GiB
+1798037454,ticket-app-loadtest-payment-service-1,40.43%,52.77MiB / 15.66GiB
+1798037454,ticket-app-loadtest-postgres-1,81.79%,461.6MiB / 15.66GiB
+1798037456,db,5,0,20,40
+1798037456,ticket-app-loadtest-k6-run-2ddb155cda8d,21.59%,1.08GiB / 15.66GiB
+1798037456,ticket-app-loadtest-api-1,89.41%,116.9MiB / 512MiB
+1798037456,ticket-app-loadtest-worker-batch-1,0.07%,63.35MiB / 512MiB
+1798037456,ticket-app-loadtest-api-2,87.17%,103MiB / 512MiB
+1798037456,ticket-app-loadtest-worker-short-1,9.88%,65.97MiB / 15.66GiB
+1798037456,ticket-app-loadtest-gateway-1,10.36%,61.8MiB / 15.66GiB
+1798037456,ticket-app-loadtest-payment-service-1,31.11%,52.59MiB / 15.66GiB
+1798037456,ticket-app-loadtest-postgres-1,87.14%,465.2MiB / 15.66GiB
+1798037459,db,2,0,17,40
+1798037458,ticket-app-loadtest-k6-run-2ddb155cda8d,20.28%,1.08GiB / 15.66GiB
+1798037458,ticket-app-loadtest-api-1,90.23%,121.4MiB / 512MiB
+1798037458,ticket-app-loadtest-worker-batch-1,0.07%,63.55MiB / 512MiB
+1798037458,ticket-app-loadtest-api-2,101.12%,102.9MiB / 512MiB
+1798037458,ticket-app-loadtest-worker-short-1,21.11%,65.94MiB / 15.66GiB
+1798037458,ticket-app-loadtest-gateway-1,9.45%,61.73MiB / 15.66GiB
+1798037458,ticket-app-loadtest-payment-service-1,34.33%,52.42MiB / 15.66GiB
+1798037458,ticket-app-loadtest-postgres-1,93.19%,486.2MiB / 15.66GiB
+1798037461,db,1,0,17,40
+1798037460,ticket-app-loadtest-k6-run-2ddb155cda8d,19.49%,1.091GiB / 15.66GiB
+1798037460,ticket-app-loadtest-api-1,90.27%,121.9MiB / 512MiB
+1798037460,ticket-app-loadtest-worker-batch-1,0.07%,63.14MiB / 512MiB
+1798037460,ticket-app-loadtest-api-2,81.69%,102.9MiB / 512MiB
+1798037460,ticket-app-loadtest-worker-short-1,9.46%,66.24MiB / 15.66GiB
+1798037460,ticket-app-loadtest-gateway-1,9.37%,61.33MiB / 15.66GiB
+1798037460,ticket-app-loadtest-payment-service-1,48.44%,53.17MiB / 15.66GiB
+1798037460,ticket-app-loadtest-postgres-1,96.24%,472.1MiB / 15.66GiB
+1798037463,db,3,0,21,40
+1798037462,ticket-app-loadtest-k6-run-2ddb155cda8d,19.45%,1.19GiB / 15.66GiB
+1798037462,ticket-app-loadtest-api-1,90.14%,124.8MiB / 512MiB
+1798037462,ticket-app-loadtest-worker-batch-1,0.07%,63.04MiB / 512MiB
+1798037462,ticket-app-loadtest-api-2,79.39%,102.1MiB / 512MiB
+1798037462,ticket-app-loadtest-worker-short-1,15.77%,66.25MiB / 15.66GiB
+1798037462,ticket-app-loadtest-gateway-1,8.92%,61.21MiB / 15.66GiB
+1798037462,ticket-app-loadtest-payment-service-1,35.03%,52.93MiB / 15.66GiB
+1798037462,ticket-app-loadtest-postgres-1,82.56%,473.4MiB / 15.66GiB
+1798037465,db,6,0,14,40
+1798037464,ticket-app-loadtest-k6-run-2ddb155cda8d,20.56%,1.232GiB / 15.66GiB
+1798037464,ticket-app-loadtest-api-1,101.10%,137.5MiB / 512MiB
+1798037464,ticket-app-loadtest-worker-batch-1,0.08%,63.03MiB / 512MiB
+1798037464,ticket-app-loadtest-api-2,85.37%,102.5MiB / 512MiB
+1798037464,ticket-app-loadtest-worker-short-1,17.29%,66.41MiB / 15.66GiB
+1798037464,ticket-app-loadtest-gateway-1,9.09%,61.19MiB / 15.66GiB
+1798037464,ticket-app-loadtest-payment-service-1,32.71%,52.69MiB / 15.66GiB
+1798037464,ticket-app-loadtest-postgres-1,71.74%,477.4MiB / 15.66GiB
+1798037467,db,0,0,24,40
+1798037466,ticket-app-loadtest-k6-run-2ddb155cda8d,19.81%,1.232GiB / 15.66GiB
+1798037466,ticket-app-loadtest-api-1,84.78%,125.9MiB / 512MiB
+1798037466,ticket-app-loadtest-worker-batch-1,0.08%,63.44MiB / 512MiB
+1798037466,ticket-app-loadtest-api-2,80.30%,102.3MiB / 512MiB
+1798037466,ticket-app-loadtest-worker-short-1,9.09%,66.56MiB / 15.66GiB
+1798037466,ticket-app-loadtest-gateway-1,9.56%,61.71MiB / 15.66GiB
+1798037466,ticket-app-loadtest-payment-service-1,30.13%,52.04MiB / 15.66GiB
+1798037466,ticket-app-loadtest-postgres-1,94.52%,482.9MiB / 15.66GiB
+1798037469,db,13,0,20,40
+1798037468,ticket-app-loadtest-k6-run-2ddb155cda8d,19.29%,1.232GiB / 15.66GiB
+1798037468,ticket-app-loadtest-api-1,91.26%,126.8MiB / 512MiB
+1798037468,ticket-app-loadtest-worker-batch-1,0.07%,63.71MiB / 512MiB
+1798037468,ticket-app-loadtest-api-2,99.35%,101.9MiB / 512MiB
+1798037468,ticket-app-loadtest-worker-short-1,14.48%,66.74MiB / 15.66GiB
+1798037468,ticket-app-loadtest-gateway-1,9.05%,61.99MiB / 15.66GiB
+1798037468,ticket-app-loadtest-payment-service-1,32.38%,52.04MiB / 15.66GiB
+1798037468,ticket-app-loadtest-postgres-1,74.70%,482.9MiB / 15.66GiB
+1798037471,db,40,0,0,40
+1798037470,ticket-app-loadtest-k6-run-2ddb155cda8d,19.99%,1.233GiB / 15.66GiB
+1798037470,ticket-app-loadtest-api-1,94.67%,126MiB / 512MiB
+1798037470,ticket-app-loadtest-worker-batch-1,0.07%,63.61MiB / 512MiB
+1798037470,ticket-app-loadtest-api-2,85.22%,101.8MiB / 512MiB
+1798037470,ticket-app-loadtest-worker-short-1,18.06%,66.86MiB / 15.66GiB
+1798037470,ticket-app-loadtest-gateway-1,9.22%,61.88MiB / 15.66GiB
+1798037470,ticket-app-loadtest-payment-service-1,44.96%,53.17MiB / 15.66GiB
+1798037470,ticket-app-loadtest-postgres-1,88.39%,482.6MiB / 15.66GiB
+1798037473,db,4,0,11,40
+1798037472,ticket-app-loadtest-k6-run-2ddb155cda8d,18.70%,1.233GiB / 15.66GiB
+1798037472,ticket-app-loadtest-api-1,96.49%,127.3MiB / 512MiB
+1798037472,ticket-app-loadtest-worker-batch-1,0.08%,63.52MiB / 512MiB
+1798037472,ticket-app-loadtest-api-2,81.95%,102MiB / 512MiB
+1798037472,ticket-app-loadtest-worker-short-1,17.87%,66.91MiB / 15.66GiB
+1798037472,ticket-app-loadtest-gateway-1,8.60%,62.14MiB / 15.66GiB
+1798037472,ticket-app-loadtest-payment-service-1,31.42%,52.68MiB / 15.66GiB
+1798037472,ticket-app-loadtest-postgres-1,84.01%,483.2MiB / 15.66GiB
+1798037475,db,3,0,10,40
+1798037474,ticket-app-loadtest-k6-run-2ddb155cda8d,76.04%,1.239GiB / 15.66GiB
+1798037474,ticket-app-loadtest-api-1,89.02%,128.8MiB / 512MiB
+1798037474,ticket-app-loadtest-worker-batch-1,0.09%,63.5MiB / 512MiB
+1798037474,ticket-app-loadtest-api-2,80.00%,102.3MiB / 512MiB
+1798037474,ticket-app-loadtest-worker-short-1,14.52%,67.02MiB / 15.66GiB
+1798037474,ticket-app-loadtest-gateway-1,8.82%,62.13MiB / 15.66GiB
+1798037474,ticket-app-loadtest-payment-service-1,30.75%,52.68MiB / 15.66GiB
+1798037474,ticket-app-loadtest-postgres-1,81.78%,487.3MiB / 15.66GiB
+1798037477,db,0,0,19,40

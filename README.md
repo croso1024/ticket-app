@@ -2,11 +2,11 @@
 
 讓大量使用者同時搶購有限座位的活動搶票平台，並附有供營運人員與管理者使用的即時流量監控後台。
 
-> 功能已全部完成，正式壓測尚未進行。進度見 [docs/PLAN.md](docs/PLAN.md)。
+> 功能與正式壓測皆已完成，壓測結果見 [LOADTEST.md](LOADTEST.md)。進度見 [docs/PLAN.md](docs/PLAN.md)。
 
-## 啟動
+## 本地運行與 Docker 部署
 
-需要 Docker Desktop，或 Docker Engine 搭配 Compose 2.24.4 以上。不需安裝 Python 與 Node，也不需建立 `.env`。
+本地運行與部署使用相同的指令。需要 Docker Desktop，或 Docker Engine 搭配 Compose 2.24.4 以上。不需安裝 Python 與 Node，也不需建立 `.env`。
 
 ```bash
 docker compose up -d --build
@@ -137,7 +137,7 @@ docker compose -f compose.test.yaml run --build --rm tests
 
 ## 壓測
 
-步驟、參數與解讀方式見 [loadtest/README.md](loadtest/README.md)，結果記錄於 [LOADTEST.md](LOADTEST.md)。
+以 `loadtest/run.sh` 依序執行所有情境並保存結果，步驟、參數與解讀方式見 [loadtest/README.md](loadtest/README.md)，結果記錄於 [LOADTEST.md](LOADTEST.md)。
 
 隨時可檢查座位、訂單、額度、付款與座位事件是否一致，不通過時結束代碼為 1：
 
@@ -157,12 +157,12 @@ docker compose exec api python -m app.tools.consistency
 
 ## 已知問題與未完成項目
 
-- 尚未進行正式壓測（[LOADTEST.md](LOADTEST.md)）。
 - Admin 代為取消未付款的訂單時，購買人若在同一瞬間付款成功，會直接退款（`DESIGN.md` U28）。
 - 即時座位圖的訊息不壓縮，觀看人數很多時流量較大（`DESIGN.md`「即時座位圖」）。
 - 下單使用的 idempotency key 不會自動清除（`DESIGN.md` B32）。
 - Swagger UI 的網頁資源由 CDN 載入，無法連上網路時看不到畫面，但不影響 API。
 - 沒有限制登入的嘗試次數。
+- 座位檔案上傳期間仍可發布活動。發布成功後，上傳中的檔案會被拒絕，且發布後不能再匯入座位（`DESIGN.md` E8）。
 - 匯入失敗的原因不在檔案內時（例如事後才補上缺少的區域），相同的檔案無法以相同模式重新匯入，須改用另一種模式或修改檔案（`DESIGN.md` I4）。
 - 完成後再匯出報表沒有次數上限，每個檔案在資料庫保留約 25 小時，除非自行刪除（`DESIGN.md` P6）。
 - 批次 worker 被暫停而非終止時，進行中的匯入會停住，活動也無法發布，直到 worker 恢復或重新啟動。匯出也會停住，刪除只能釋出名額，無法讓 worker 恢復。

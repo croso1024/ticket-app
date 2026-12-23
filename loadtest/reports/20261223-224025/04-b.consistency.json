@@ -1,0 +1,26 @@
+{
+  "passed": true,
+  "checks": 11,
+  "problems": {},
+  "unfinished": {
+    "orders": 0,
+    "payments": 0,
+    "seat_events": 0
+  },
+  "totals": {
+    "orders": {
+      "cancelled": 35495,
+      "expired": 10481,
+      "paid": 19953
+    },
+    "payments": {
+      "failed": 4696,
+      "refunded": 22566,
+      "succeeded": 19953
+    },
+    "seats": {
+      "available": 12893,
+      "sold": 27107
+    }
+  }
+}

@@ -74,7 +74,7 @@ flowchart TB
 | `frontend` | 操作介面 |
 | `infra/gateway` | Gateway 設定 |
 | `infra/tests` | 執行測試的映像檔 |
-| `loadtest` | 壓測腳本與執行方式。準備資料與一致性檢查的指令在 `backend/app/tools` |
+| `loadtest` | 壓測腳本、執行方式與正式壓測的結果（`reports`）。準備資料與一致性檢查的指令在 `backend/app/tools` |
 | `sample-data` | 座位匯入範例檔 |
 | `scripts` | 開發與測試用的輔助腳本 |
 

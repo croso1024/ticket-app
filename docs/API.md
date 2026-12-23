@@ -169,6 +169,7 @@
 | `GET /events/{event_id}/exports` | 自己建立的 job；Admin 可看到全部 | ✓ | 活動建立者 | ✓ 已發布 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}` | job 狀態與進度 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | | P5 |
 | `GET /events/{event_id}/exports/{export_id}/file` | 下載 Excel | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 200 | `job_not_ready`、`export_expired` | P1、P5 |
+| `DELETE /events/{event_id}/exports/{export_id}` | 刪除匯出，包含執行中的 | ✓ | 活動建立者，且為 job 建立者 | job 建立者 | ✗ | 204 | | P14 |
 
 - 查詢與下載時重新檢查報表權限，不只比對 job 建立者。例如 Viewer 匯出後被改為 User，就不能再下載他人活動的報表。
 - 不是自己建立的 job 回覆 `not_found`。`export_id` 同樣必須屬於路徑中的活動。

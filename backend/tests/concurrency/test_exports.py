@@ -20,8 +20,10 @@ from tests.support.events import create_draft, create_published
 from tests.support.exports import (
     add_orders,
     create_export,
+    delete_export,
     download,
     get_export,
+    request_deletion,
     request_export,
 )
 from tests.support.imports import create_import, csv_file, get_import, seat_rows
@@ -173,7 +175,126 @@ async def test_event_is_deleted_while_the_file_is_generated(api, sql, owner, wor
     assert not list(jobs.WORK_DIRECTORY.glob("*"))
 
 
-# 同時建立與多個 worker
+# 匯出途中被使用者刪除
+
+
+async def check_next_export(sql, owner, worker, job) -> None:
+    """worker 可繼續執行下一個 job，且先前被刪除的沒有留下任何內容。"""
+    while (await get_export(owner, job))["status"] != "succeeded":
+        assert await run_task(worker, TASK_NAME)
+    await check_report(sql, owner, job)
+    assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 1
+    assert await sql.fetchval("SELECT count(DISTINCT job_id) FROM export_chunks") == 1
+    assert not list(jobs.WORK_DIRECTORY.glob("*"))
+    await wait_until_equal(lambda: held_locks(sql), 0)
+
+
+@pytest.mark.parametrize(
+    ("point", "status", "has_chunks"),
+    [
+        (Checkpoint.EXPORT_RUN_LOCKED, "pending", False),
+        (Checkpoint.EXPORT_BATCH_WRITTEN, "running", False),
+        (Checkpoint.EXPORT_CHUNK_COMMITTED, "running", True),
+        (Checkpoint.EXPORT_COMMITTED, "succeeded", True),
+    ],
+)
+async def test_export_is_deleted_while_a_worker_executes_it(
+    sql, owner, event, workers, monkeypatch, point, status, has_chunks
+):
+    """P14：刪除不等待 worker，立即可重新匯出；worker 停止後繼續執行下一個 job。"""
+    monkeypatch.setattr(jobs, "READ_BATCH_SIZE", 4)
+    monkeypatch.setattr(jobs, "CHUNK_BYTES", 1000)
+    await add_orders(sql, event, 10)
+    job = await create_export(owner, event)
+    with pause_at(point) as gate:
+        running = asyncio.create_task(run_task(workers[0], TASK_NAME))
+        await gate.reached()
+        assert (await get_export(owner, job))["status"] == status
+        assert (await sql.fetchval("SELECT count(*) FROM export_chunks") > 0) == has_chunks
+        async with asyncio.timeout(5):
+            await delete_export(owner, job)
+            following = await create_export(owner, event)
+        gate.release()
+        await running
+    assert await sql.fetchval("SELECT count(*) FROM export_chunks") == 0
+    assert not list(jobs.WORK_DIRECTORY.glob("*"))
+    await check_next_export(sql, owner, workers[0], following)
+
+
+async def test_export_is_deleted_while_the_file_is_compressed(
+    sql, owner, event, workers, monkeypatch
+):
+    """壓縮期間不使用資料庫，因此壓縮完成後才會停止，且不可寫入任何分段。"""
+    await add_orders(sql, event, 10)
+    job = await create_export(owner, event)
+    loop = asyncio.get_running_loop()
+    finishing, proceed = asyncio.Event(), threading.Event()
+    finish = ReportWorkbook.finish
+
+    def finish_later(*arguments, **options):
+        if not finishing.is_set():
+            loop.call_soon_threadsafe(finishing.set)
+            proceed.wait(10)
+        return finish(*arguments, **options)
+
+    monkeypatch.setattr(ReportWorkbook, "finish", finish_later)
+    running = asyncio.create_task(run_task(workers[0], TASK_NAME))
+    async with asyncio.timeout(5):
+        await finishing.wait()
+        await delete_export(owner, job)
+        following = await create_export(owner, event)
+    proceed.set()
+    assert await running
+    assert await sql.fetchval("SELECT count(*) FROM export_chunks") == 0
+    assert not list(jobs.WORK_DIRECTORY.glob("*"))
+    await check_next_export(sql, owner, workers[0], following)
+
+
+async def test_worker_stops_reading_after_the_export_is_deleted(
+    sql, owner, event, workers, monkeypatch
+):
+    """最多再讀取一批，下一次更新進度時就停止，不會讀完所有訂單。"""
+    monkeypatch.setattr(jobs, "READ_BATCH_SIZE", 2)
+    await add_orders(sql, event, 10)
+    job = await create_export(owner, event)
+    read_orders = jobs._read_orders
+    batches = 0
+
+    async def count_batches(*arguments):
+        nonlocal batches
+        batches += 1
+        return await read_orders(*arguments)
+
+    monkeypatch.setattr(jobs, "_read_orders", count_batches)
+    with pause_at(Checkpoint.EXPORT_BATCH_WRITTEN) as gate:
+        running = asyncio.create_task(run_task(workers[0], TASK_NAME))
+        await gate.reached()
+        await delete_export(owner, job)
+        gate.release()
+        assert await running
+    assert batches == 2
+
+
+async def test_export_deleted_after_the_last_chunk_is_not_logged_as_finished(
+    sql, owner, event, workers
+):
+    """所有分段都已寫入，只剩下 job 的結果。"""
+    job = await create_export(owner, event)
+    with pause_at(Checkpoint.EXPORT_CHUNK_COMMITTED) as gate:
+        running = asyncio.create_task(run_task(workers[0], TASK_NAME))
+        await gate.reached()
+        await delete_export(owner, job)
+        gate.release()
+        assert await running
+    await workers[0].logs.flush()
+    logged = await sql.fetch("SELECT event FROM service_logs WHERE event LIKE 'export_%'")
+    assert [row["event"] for row in logged if row["event"] != "export_created"] == [
+        "export_started",
+        "export_cancelled",
+    ]
+
+
+# 同時建立、刪除與多個 worker
 
 
 async def test_simultaneous_requests_cannot_exceed_the_limit(api, sql, owner, event):
@@ -189,6 +310,14 @@ async def test_simultaneous_requests_cannot_exceed_the_limit(api, sql, owner, ev
     )
     assert sorted(response.status_code for response in responses) == [202] * 3 + [429] * 5
     assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 3
+
+
+async def test_simultaneous_deletions_succeed_once(api, sql, owner, event):
+    job = await create_export(owner, event)
+    await warm_up(api)
+    responses = await asyncio.gather(*(request_deletion(owner, job) for _ in range(5)))
+    assert sorted(response.status_code for response in responses) == [204] + [404] * 4
+    assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 0
 
 
 async def test_simultaneous_requests_create_one_job(api, sql, owner, event):

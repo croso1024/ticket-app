@@ -84,7 +84,7 @@ SELECT_ORDERS = f"""
 
 
 class ExportCancelledError(Exception):
-    """job 已不存在：活動在匯出途中被刪除。"""
+    """job 已不存在：匯出途中 job 或活動被刪除。"""
 
 
 async def export_orders(runtime: Runtime) -> bool:
@@ -265,7 +265,7 @@ async def _save(connection: AsyncConnection, job_id: int, path: Path) -> int:
     with await _in_thread(path.open, "rb") as file:
         while chunk := await _in_thread(file.read, CHUNK_BYTES):
             async with connection.begin():
-                # 刪除活動的一方會等到這段提交
+                # 刪除 job 或活動的一方會等到這段提交
                 await _ensure_exists(connection, job_id)
                 await connection.execute(
                     text("""

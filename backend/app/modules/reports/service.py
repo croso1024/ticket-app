@@ -1,8 +1,8 @@
-"""建立、查詢與下載報表。產生報表的背景工作在 jobs.py。"""
+"""建立、查詢、下載與刪除報表。產生報表的背景工作在 jobs.py。"""
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
 from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -32,6 +32,10 @@ _VISIBLE_JOBS = "event_id = :event_id AND (:sees_all OR created_by = :user_id)"
 
 class ExportFileMissingError(Exception):
     """下載途中檔案的分段消失。已開始回應，只能中斷連線，讓瀏覽器得知下載失敗。"""
+
+
+class ExportDeletedError(ExportFileMissingError):
+    """分段消失的原因是 job 被刪除，不是檔案損壞。日誌的 error_type 因此不同。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +80,21 @@ async def create_export(
         return _job(result.one()), True
 
 
+async def delete_export(db: Database, user: User, event_id: int, export_id: int) -> None:
+    """刪除任何狀態的 job，分段由外鍵一併刪除（P14）。
+
+    不通知執行中的 worker：它在下一次寫入時會發現 job 已不存在而停止。
+    """
+    async with db.transaction() as connection:
+        await _ensure_can_view(connection, user, event_id)
+        deleted_id = await connection.scalar(
+            text(f"DELETE FROM export_jobs WHERE id = :id AND {_VISIBLE_JOBS} RETURNING id"),
+            {"id": export_id, **_visibility(user, event_id)},
+        )
+        if deleted_id is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+
+
 async def get_export(db: Database, user: User, event_id: int, export_id: int) -> ExportJob:
     async with db.autocommit() as connection:
         await _ensure_can_view(connection, user, event_id)
@@ -113,16 +132,20 @@ async def open_report(db: Database, user: User, event_id: int, export_id: int) -
         job = await _load_job(connection, user, event_id, export_id)
         if job.status != "succeeded":
             raise AppError(ErrorCode.JOB_NOT_READY, details={"status": job.status})
-        file_size = await connection.scalar(
+        result = await connection.execute(
             text("""
-                SELECT file_size FROM export_jobs
-                WHERE id = :id AND expires_at > clock_timestamp()
+                SELECT CASE WHEN expires_at > clock_timestamp() THEN file_size END AS file_size
+                FROM export_jobs WHERE id = :id
             """),
             {"id": export_id},
         )
-    if file_size is None:
+        file = result.one_or_none()
+    if file is None:
+        # 在上方的讀取之後被刪除，不可回覆為過期
+        raise AppError(ErrorCode.NOT_FOUND)
+    if file.file_size is None:
         raise AppError(ErrorCode.EXPORT_EXPIRED)
-    return ReportFile(file_size, _read_chunks(db, export_id, file_size))
+    return ReportFile(file.file_size, _read_chunks(db, export_id, file.file_size))
 
 
 async def _read_chunks(db: Database, export_id: int, size: int) -> AsyncIterator[bytes]:
@@ -134,11 +157,20 @@ async def _read_chunks(db: Database, export_id: int, size: int) -> AsyncIterator
                 text("SELECT data FROM export_chunks WHERE job_id = :job_id AND seq = :seq"),
                 {"job_id": export_id, "seq": seq},
             )
-        if chunk is None:
-            raise ExportFileMissingError(f"匯出 {export_id} 缺少第 {seq} 段")
+            if chunk is None:
+                await _raise_missing(connection, export_id, seq)
         yield chunk
         sent += len(chunk)
         seq += 1
+
+
+async def _raise_missing(connection: AsyncConnection, export_id: int, seq: int) -> NoReturn:
+    found = await connection.scalar(
+        text("SELECT id FROM export_jobs WHERE id = :id"), {"id": export_id}
+    )
+    if found is None:
+        raise ExportDeletedError(f"匯出 {export_id} 在下載途中被刪除")
+    raise ExportFileMissingError(f"匯出 {export_id} 缺少第 {seq} 段")
 
 
 async def _lock_exports_of(connection: AsyncConnection, user: User) -> None:
@@ -160,7 +192,7 @@ async def _load_unfinished(connection: AsyncConnection, user: User) -> list[Expo
 async def _ensure_can_view(connection: AsyncConnection, user: User, event_id: int) -> None:
     """報表權限：Admin、活動建立者，以及 Viewer（只限已發布的活動）。
 
-    角色可能在匯出後改變，因此查詢與下載時都必須重新檢查。
+    角色可能在匯出後改變，因此查詢、下載與刪除時都必須重新檢查。
     """
     event = await load_visible_event(connection, user, event_id)
     if user.role is not Role.VIEWER:

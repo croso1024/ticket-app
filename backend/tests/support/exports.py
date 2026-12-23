@@ -87,6 +87,15 @@ async def request_file(account: Account, job: dict[str, Any]) -> httpx.Response:
     return await account.client.get(f"/events/{job['event_id']}/exports/{job['id']}/file")
 
 
+async def request_deletion(account: Account, job: dict[str, Any]) -> httpx.Response:
+    return await account.client.delete(f"/events/{job['event_id']}/exports/{job['id']}")
+
+
+async def delete_export(account: Account, job: dict[str, Any]) -> None:
+    response = await request_deletion(account, job)
+    assert (response.status_code, response.content) == (204, b""), response.text
+
+
 async def download(account: Account, job: dict[str, Any]) -> Report:
     response = await request_file(account, job)
     assert response.status_code == 200, response.text

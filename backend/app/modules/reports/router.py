@@ -98,3 +98,19 @@ async def download_report(
             ),
         },
     )
+
+
+@router.delete(
+    "/{export_id}",
+    summary="刪除匯出",
+    status_code=204,
+    responses=documented_errors(ErrorCode.NOT_FOUND),
+)
+@requires_login
+async def delete_export(
+    event_id: ResourceId, export_id: ResourceId, user: CurrentUserDep, runtime: RuntimeDep
+) -> Response:
+    """只限 job 的建立者與 Admin，且目前仍有此活動的報表權限。任何狀態都可刪除，包含執行中。"""
+    await service.delete_export(runtime.db, user, event_id, export_id)
+    runtime.logs.info("export_deleted", export_id=export_id, event_id=event_id)
+    return Response(status_code=204)

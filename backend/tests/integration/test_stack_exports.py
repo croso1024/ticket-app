@@ -39,6 +39,9 @@ async def test_report_is_generated_by_the_batch_worker():
         assert report.summary["時區"] == "Asia/Tokyo"
         assert set(report.zones) == {"A", "B"}
 
+        assert (await owner.delete(job_path)).status_code == 204
+        assert (await owner.get(job_path)).status_code == 404
+
     # M13：Gateway 產生的編號由 API 傳到背景工作
     connection = await asyncpg.connect(os.environ["STACK_DATABASE_URL"])
     try:

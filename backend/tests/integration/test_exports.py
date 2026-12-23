@@ -1,12 +1,13 @@
-"""報表的端點與執行結果（P1～P13）。"""
+"""報表的端點與執行結果（P1～P14）。"""
 
+import json
 from datetime import datetime, timedelta
 
 import pytest
 
 from app.modules.auth.roles import Role
 from app.modules.auth.service import set_active, set_role
-from app.modules.reports import jobs
+from app.modules.reports import jobs, service
 from app.modules.reports.jobs import CLEANUP_TASK_NAME, MAX_ATTEMPTS, TASK_NAME
 from tests.support.accounts import Account, log_in, sign_in
 from tests.support.api import error_code
@@ -14,10 +15,12 @@ from tests.support.events import create_draft, create_published
 from tests.support.exports import (
     add_orders,
     create_export,
+    delete_export,
     download,
     export_report,
     exports_path,
     get_export,
+    request_deletion,
     request_export,
     request_file,
 )
@@ -244,7 +247,7 @@ async def test_unfinished_exports_are_limited_per_user(api, sql, owner, event, r
     await create_export(await sign_in(api, Role.VIEWER), event, "GMT")
 
 
-@pytest.mark.parametrize("ending", ["succeeded", "failed"])
+@pytest.mark.parametrize("ending", ["succeeded", "failed", "deleted"])
 async def test_slot_is_released(sql, worker, owner, event, ending):
     first = await create_export(owner, event, "UTC")
     for timezone in ("Asia/Tokyo", "GMT"):
@@ -263,6 +266,8 @@ async def test_slot_is_released(sql, worker, owner, event, ending):
                 """,
                 first["id"],
             )
+        case "deleted":
+            await delete_export(owner, first)
     await create_export(owner, event)
     # 只釋出一個名額
     assert (await request_export(owner, event, "Asia/Seoul")).status_code == 429
@@ -384,6 +389,94 @@ async def test_export_continues_after_the_creator_was_disabled(api, sql, worker,
     assert await sql.fetchval("SELECT status FROM export_jobs") == "succeeded"
 
 
+# 刪除
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "succeeded", "failed"])
+async def test_export_is_deleted(api, sql, worker, owner, event, status):
+    """P14：任何狀態都可刪除，且只刪除指定的 job。"""
+    kept = await create_export(owner, event, "UTC")
+    assert await run_task(worker, TASK_NAME)
+    job = await create_export(owner, event)
+    if status == "succeeded":
+        assert await run_task(worker, TASK_NAME)
+    elif status == "running":
+        await sql.execute("UPDATE export_jobs SET status = 'running' WHERE id = $1", job["id"])
+        await sql.execute("INSERT INTO export_chunks VALUES ($1, 0, 'x')", job["id"])
+    elif status == "failed":
+        await sql.execute(
+            """
+            UPDATE export_jobs SET status = 'failed', failure_reason = 'internal_error',
+                                   finished_at = now()
+            WHERE id = $1
+            """,
+            job["id"],
+        )
+    assert (await get_export(owner, job))["status"] == status
+    await delete_export(owner, job)
+
+    path = f"{exports_path(event)}/{job['id']}"
+    for response in (
+        await owner.client.get(path),
+        await owner.client.get(f"{path}/file"),
+        # Nginx 可能重送
+        await request_deletion(owner, job),
+    ):
+        assert (response.status_code, error_code(response)) == (404, "not_found")
+    [listed] = (await owner.client.get(exports_path(event))).json()["items"]
+    assert listed["id"] == kept["id"]
+    assert [row["job_id"] for row in await sql.fetch("SELECT job_id FROM export_chunks")] == [
+        kept["id"]
+    ]
+    await download(owner, kept)
+
+    # 資料列已不存在，因此以日誌保留紀錄。沒有刪除時不記錄
+    await api.runtime.logs.flush()
+    [log] = await sql.fetch("SELECT payload FROM service_logs WHERE event = 'export_deleted'")
+    assert json.loads(log["payload"]) == {"export_id": job["id"], "event_id": event["id"]}
+
+
+async def test_only_the_creator_and_admins_can_delete(api, sql, owner, event):
+    viewer = await sign_in(api, Role.VIEWER)
+    admin = await sign_in(api, Role.ADMIN)
+    for creator in (viewer, admin):
+        job = await create_export(creator, event)
+        # 活動的建立者與其他 Viewer 看不到別人的 job
+        for account in (owner, await sign_in(api, Role.VIEWER)):
+            response = await request_deletion(account, job)
+            assert (response.status_code, error_code(response)) == (404, "not_found")
+        response = await request_deletion(await sign_in(api), job)
+        assert (response.status_code, error_code(response)) == (403, "forbidden")
+        assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 1
+        await delete_export(creator, job)
+    for creator in (viewer, owner):
+        await delete_export(admin, await create_export(creator, event))
+    assert await sql.fetchval("SELECT count(*) FROM export_jobs") == 0
+
+
+async def test_jobs_of_other_events_cannot_be_deleted_through_an_own_event(api, owner, event):
+    job = await create_export(owner, event)
+    other = await create_published(api, owner)
+    for account in (owner, await sign_in(api, Role.ADMIN)):
+        response = await request_deletion(account, {**job, "event_id": other["id"]})
+        assert (response.status_code, error_code(response)) == (404, "not_found")
+    assert (await get_export(owner, job))["status"] == "pending"
+
+
+async def test_deletion_permission_is_checked_again_after_the_role_changed(api, sql, owner, event):
+    draft = await create_draft(api, owner)
+    for creator, target, role, expected in (
+        (await sign_in(api, Role.VIEWER), event, Role.USER, (403, "forbidden")),
+        (await sign_in(api, Role.ADMIN), event, Role.USER, (403, "forbidden")),
+        (owner, draft, Role.VIEWER, (404, "not_found")),
+    ):
+        job = await create_export(creator, target)
+        changed = await change_role(api, creator, role)
+        response = await request_deletion(changed, job)
+        assert (response.status_code, error_code(response)) == expected
+        assert await sql.fetchval("SELECT count(*) FROM export_jobs WHERE id = $1", job["id"]) == 1
+
+
 # 尚未完成、失敗與過期
 
 
@@ -456,7 +549,7 @@ async def test_cleanup_keeps_reports_that_have_not_expired(sql, worker, owner, e
 
 
 async def test_download_is_interrupted_when_the_content_disappears(
-    sql, worker, owner, event, monkeypatch
+    api, sql, worker, owner, event, monkeypatch
 ):
     """不可回傳不完整的檔案卻看似成功。"""
     monkeypatch.setattr(jobs, "CHUNK_BYTES", 1000)
@@ -465,6 +558,54 @@ async def test_download_is_interrupted_when_the_content_disappears(
     await sql.execute("DELETE FROM export_chunks WHERE seq = 1")
     with pytest.raises(Exception, match="缺少第 1 段"):
         await request_file(owner, job)
+    assert await logged_error_type(api, sql) == "ExportFileMissingError"
+
+
+async def logged_error_type(api, sql) -> str:
+    await api.runtime.logs.flush()
+    payload = await sql.fetchval(
+        "SELECT payload FROM service_logs WHERE event = 'unhandled_exception'"
+    )
+    return json.loads(payload)["error_type"]
+
+
+async def test_download_is_interrupted_when_the_export_is_deleted(
+    api, sql, worker, owner, event, monkeypatch
+):
+    """P14：同樣中斷連線，但日誌可與檔案損壞區分。"""
+    monkeypatch.setattr(jobs, "CHUNK_BYTES", 1000)
+    job = await create_export(owner, event)
+    assert await run_task(worker, TASK_NAME)
+    read_chunks = service._read_chunks
+
+    async def delete_after_the_first_chunk(*arguments):
+        chunks = read_chunks(*arguments)
+        yield await anext(chunks)
+        await delete_export(owner, job)
+        async for chunk in chunks:
+            yield chunk
+
+    monkeypatch.setattr(service, "_read_chunks", delete_after_the_first_chunk)
+    with pytest.raises(Exception, match="在下載途中被刪除"):
+        await request_file(owner, job)
+    assert await logged_error_type(api, sql) == "ExportDeletedError"
+
+
+async def test_export_deleted_before_the_download_starts_is_not_reported_as_expired(
+    worker, owner, event, monkeypatch
+):
+    job = await create_export(owner, event)
+    assert await run_task(worker, TASK_NAME)
+    load_job = service._load_job
+
+    async def delete_after_loading(*arguments):
+        loaded = await load_job(*arguments)
+        await delete_export(owner, job)
+        return loaded
+
+    monkeypatch.setattr(service, "_load_job", delete_after_loading)
+    response = await request_file(owner, job)
+    assert (response.status_code, error_code(response)) == (404, "not_found")
 
 
 async def test_exports_are_deleted_with_the_event(api, sql, worker, owner):

@@ -613,6 +613,30 @@ test('視窗開啟期間對方修改了活動：不發布，查看最新版本�
   await waitFor(() => expect(screen.getByRole('heading', { name: '對方的標題' })).toHaveFocus())
 })
 
+test('查看最新版本的載入期間不可發布，避免發布沒有看過的內容', async () => {
+  const { mock } = startDraft()
+  const { user } = await openManager()
+  await user.type(field('標題'), 'x')
+  editElsewhere(mock, { zones: [{ zone_code: 'A', price: 1 }, { zone_code: 'B', price: 1800 }] }, 1)
+  let release: () => void = () => undefined
+  const isReleased = new Promise<void>((done) => (release = done))
+  server.use(
+    http.get(api('/events/2'), async () => {
+      await isReleased
+      return HttpResponse.json({ ...mock.getEvent(OWNER, 2), server_time: fromNow(0) })
+    }),
+  )
+  await save(user)
+  await screen.findByText('這場活動剛被其他人修改')
+  await user.type(field('標題'), '{Backspace}')
+  expect(button('發布活動')).toBeEnabled()
+  await user.click(button('查看最新版本'))
+  expect(button('發布活動')).toBeDisabled()
+  release()
+  await waitFor(() => expect(price(1)).toHaveValue('1'))
+  expect(button('發布活動')).toBeEnabled()
+})
+
 test('發布視窗內無法載入最新版本時說明原因，可再試一次', async () => {
   const { mock } = startDraft()
   const { user } = await openManager()

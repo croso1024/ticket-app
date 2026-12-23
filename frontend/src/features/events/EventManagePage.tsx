@@ -176,7 +176,8 @@ function EventManager({ latest, offset, listPath, onDeleted }: EventManagerProps
               <Button
                 ref={publishButton}
                 type="primary"
-                disabled={hasChanges || update.isPending}
+                // 載入完成後會更換版本，不可在確認視窗開啟後才發生
+                disabled={hasChanges || update.isPending || load.isPending}
                 onClick={() => setDialog('publish')}
               >
                 發布活動

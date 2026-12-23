@@ -2,6 +2,7 @@ import { CloseOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import { useState } from 'react'
 
+import { hasCode } from '@/api/errors'
 import type { SeatSelection } from '@/api/orders'
 import type { EventContent, OrderContent, SaleStatus, Zone } from '@/api/types'
 import { canBuy, useUser } from '@/features/auth/session'
@@ -146,9 +147,14 @@ function OrderForm(props: PurchasePanelProps) {
         ? { seat_ids: [...picks.picked] }
         : { zone_code: zone.zone_code, quantity: autoCount },
     )
+  // 座位不足的說明只適用於當時的選位方式。其他錯誤與選位方式無關，例如結果不明時仍須再次確認
+  const isForOtherMode =
+    hasCode(placement.error, 'seats_unavailable') &&
+    placement.variables !== undefined &&
+    'seat_ids' in placement.variables !== (mode === 'pick')
+  const error = isForOtherMode ? null : placement.error
   // 系統配位不使用選取的座位；下單失敗的說明已包含被鎖定的座位時，不重複顯示
-  const showsLost = mode === 'pick' && !placement.error
-  const lostNames = showsLost ? namesOf(picks.lost, seatNames) : []
+  const lostNames = mode === 'pick' && !error ? namesOf(picks.lost, seatNames) : []
 
   return (
     <>
@@ -195,9 +201,9 @@ function OrderForm(props: PurchasePanelProps) {
           }}
         />
       )}
-      {placement.error && placement.variables && (
+      {error && placement.variables && (
         <PurchaseError
-          error={placement.error}
+          error={error}
           event={event}
           selection={placement.variables}
           seatNames={seatNames}

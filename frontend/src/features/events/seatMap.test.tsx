@@ -157,8 +157,33 @@ test('座位在送出時已被鎖定，列出無法鎖定的座位', async () =>
   await user.click(await lockButton(2))
   expect(within(await panel()).getByRole('alert')).toHaveTextContent('A 區 1 排 2 號已無法選取')
   expect(await lockButton(1)).toBeEnabled()
+  // 系統配位與選取的座位無關
+  await user.click(screen.getByRole('button', { name: '系統配位' }))
+  expect(within(await panel()).queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '自己選位' }))
+  expect(within(await panel()).getByRole('alert')).toHaveTextContent('A 區 1 排 2 號已無法選取')
   await click(mock, 3)
   expect(within(await panel()).queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('系統配位的座位不足時，切換到自己選位後不顯示；其他錯誤仍顯示', async () => {
+  startTicketing()
+  const { user } = renderApp('/events/1')
+  await isLive()
+  await user.click(screen.getByRole('button', { name: '系統配位' }))
+  const fail = (status: number, code: string) =>
+    server.use(http.post(api('/orders'), () => errorResponse(status, code), { once: true }))
+  fail(409, 'seats_unavailable')
+  await user.click(await lockButton(2))
+  expect(within(await panel()).getByRole('alert')).toHaveTextContent('A 區的座位不足 2 個')
+  await user.click(screen.getByRole('button', { name: '自己選位' }))
+  expect(within(await panel()).queryByRole('alert')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: '系統配位' }))
+  fail(403, 'something_new')
+  await user.click(await lockButton(2))
+  await user.click(await screen.findByRole('button', { name: '自己選位' }))
+  expect(within(await panel()).getByRole('alert')).toHaveTextContent('系統發生錯誤')
 })
 
 test('售完時說明仍有鎖定中的座位，釋出後自動恢復選位', async () => {

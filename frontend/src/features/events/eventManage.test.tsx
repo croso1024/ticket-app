@@ -1,11 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { MOCK_USERS } from '@/mocks/auth'
 import { api, errorResponse } from '@/mocks/http'
 import { regularZone, type TicketingMock } from '@/mocks/ticketing'
+import * as navigation from '@/shared/navigation'
 import { renderApp } from '@/test/renderApp'
 import { recordRequests } from '@/test/requests'
 import { server } from '@/test/server'
@@ -804,6 +805,36 @@ test('有未儲存的變更時，離開前先確認；重新整理由瀏覽器�
   await user.click(button('查看活動頁'))
   await user.click(await screen.findByRole('button', { name: '捨棄並離開' }))
   await waitFor(() => expect(currentPath()).toBe('/events/2'))
+})
+
+test('有未儲存的變更時，登出前先確認', async () => {
+  const { auth } = startDraft()
+  const reloadAt = vi.spyOn(navigation, 'reloadAt').mockReturnValue()
+  const leave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  const sent = recordRequests('POST')
+  const { user } = await openManager()
+  await user.type(field('標題'), 'x')
+  await user.click(button('登出'))
+  await user.click(await screen.findByRole('button', { name: '繼續編輯' }))
+  // 仍在登入中，可以繼續儲存
+  expect(sent).toEqual([])
+  expect(field('標題')).toHaveValue('新年爵士夜x')
+
+  // 登出失敗時仍保留輸入，且離開前仍會詢問
+  server.use(http.post(api('/auth/logout'), () => errorResponse(503, 'service_unavailable'), { once: true }))
+  await user.click(button('登出'))
+  await user.click(await screen.findByRole('button', { name: '捨棄並離開' }))
+  expect(await screen.findByText(/^登出失敗/)).toBeInTheDocument()
+  expect(field('標題')).toHaveValue('新年爵士夜x')
+  expect(leave()).toBe(false)
+
+  await user.click(button('登出'))
+  await user.click(await screen.findByRole('button', { name: '捨棄並離開' }))
+  await waitFor(() => expect(reloadAt).toHaveBeenCalledWith('/login'))
+  expect(auth.current).toBeNull()
+  // 已經確認過，瀏覽器不再詢問一次
+  expect(leave()).toBe(true)
+  reloadAt.mockRestore()
 })
 
 test('儲存期間不可修改，避免遺失輸入', async () => {

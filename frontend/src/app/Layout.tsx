@@ -1,9 +1,12 @@
+import { noop } from '@tanstack/react-query'
 import { App, Button } from 'antd'
+import { useRef } from 'react'
 import { Link, NavLink, Outlet, useMatch } from 'react-router'
 
 import { canBuy, isAdmin, useLogOut, useUser } from '@/features/auth/session'
 import { useLoadedOrder } from '@/features/orders/queries'
 import { describeError } from '@/shared/errors/messages'
+import { ConfirmLeaveContext, type ConfirmLeave } from '@/shared/leaveConfirm'
 import { parseId } from '@/shared/useIdParam'
 
 import styles from './Layout.module.css'
@@ -12,9 +15,15 @@ export function Layout() {
   const user = useUser()
   const { message } = App.useApp()
   const logOut = useLogOut()
+  const confirmLeave = useRef<ConfirmLeave>(null)
+
+  const leave = () =>
+    logOut.mutateAsync(undefined, {
+      onError: (error) => void message.error(`登出失敗：${describeError(error).title}`),
+    })
 
   return (
-    <>
+    <ConfirmLeaveContext value={confirmLeave}>
       <header className={styles.header}>
         <strong className={styles.brand}>搶票平台</strong>
         <nav className={styles.nav}>
@@ -34,17 +43,16 @@ export function Layout() {
           type="text"
           className={styles.logOut}
           loading={logOut.isPending}
-          onClick={() =>
-            logOut.mutate(undefined, {
-              onError: (error) => void message.error(`登出失敗：${describeError(error).title}`),
-            })
-          }
+          onClick={() => {
+            if (confirmLeave.current) confirmLeave.current(leave)
+            else leave().catch(noop)
+          }}
         >
           登出
         </Button>
       </header>
       <Outlet />
-    </>
+    </ConfirmLeaveContext>
   )
 }
 

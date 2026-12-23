@@ -2,6 +2,7 @@ import {
   infiniteQueryOptions,
   keepPreviousData,
   queryOptions,
+  useIsMutating,
   useMutation,
   useQueryClient,
   type MutateOptions,
@@ -71,7 +72,11 @@ export function useLoadLatest(id: number) {
   })
 }
 
-/** 活動的管理操作。`run` 在已有相同對象的操作進行中時忽略：快速連點時，按鈕還來不及停用。 */
+/**
+ * 活動的管理操作。`run` 在已有相同對象的操作進行中時忽略：快速連點時，按鈕還來不及停用。
+ *
+ * `isPending` 也包含離開頁面之前送出的操作，否則回來後按下按鈕沒有任何反應。
+ */
 function useManageAction<Result, Input>(
   target: number | 'new',
   action: (input: Input) => Promise<Result>,
@@ -98,6 +103,7 @@ function useManageAction<Result, Input>(
   })
   return {
     ...mutation,
+    isPending: useIsMutating({ mutationKey }) > 0,
     run: (input: Input, options?: MutateOptions<Result, Error, Input>) => {
       if (queryClient.isMutating({ mutationKey }) === 0) mutation.mutate(input, options)
     },

@@ -229,6 +229,36 @@ test('儲存沒有收到回應但其實已成功時，自動確認並以新的 v
 
 // ---- 編輯衝突 ----
 
+test('儲存期間離開再回來，顯示為仍在儲存，完成後為最新的內容', async () => {
+  const { mock } = startDraft()
+  let release: () => void = () => undefined
+  const isReleased = new Promise<void>((done) => (release = done))
+  server.use(
+    http.patch(api('/events/2'), async ({ request }) => {
+      const changes = (await request.json()) as never
+      await isReleased
+      return HttpResponse.json({ ...mock.updateEvent(OWNER, 2, changes), server_time: fromNow(0) })
+    }),
+  )
+  const { user, router } = await openManager()
+  await user.type(field('標題'), 'x')
+  await save(user)
+  await user.click(button('查看活動頁'))
+  await user.click(await screen.findByRole('button', { name: '捨棄並離開' }))
+  await screen.findByRole('button', { name: '管理活動' })
+  await act(() => router.navigate('/events/2/manage'))
+  await screen.findByText('管理活動，活動編號 2')
+  // 此時的操作會被忽略，因此必須看得出仍在處理
+  expect(button('儲存變更')).toHaveClass('ant-btn-loading')
+  expect(field('標題')).toBeDisabled()
+  expect(button('刪除活動')).toBeDisabled()
+  release()
+  await waitFor(() => expect(field('標題')).toHaveValue('新年爵士夜x'))
+  expect(field('標題')).toBeEnabled()
+  expect(button('儲存變更')).not.toHaveClass('ant-btn-loading')
+  expect(screen.getByText('沒有未儲存的變更')).toBeInTheDocument()
+})
+
 test('背景重新查詢不覆蓋輸入，也不更新送出的 version', async () => {
   const { mock } = startDraft()
   const sent = recordRequests('PATCH')

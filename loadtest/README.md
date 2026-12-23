@@ -33,7 +33,7 @@ docker compose -f compose.loadtest.yaml exec api python -m app.tools.consistency
 | `REFUND_RATIO` | 0.3 | 已買滿 4 張的人，每次取消一筆已付款訂單的機率 |
 
 - **整場只有一個區域**：以 `run --rm --build prepare python -m app.tools.loadtest --single-zone --output /results/scenario-a-input.json` 取代第 2 步。
-- **改變 API 副本數**：啟動時設定 `API_REPLICAS`，並調整 `DB_POOL_SIZE`，讓所有程序的連線總數小於 97。預設為 4 個副本、每個程序 10 條，共 71 條。
+- **改變 API 副本數**：啟動時設定 `API_REPLICAS`，並調整 `DB_POOL_SIZE`，讓所有程序的連線總數小於 97。預設為 4 個副本、每個程序 10 條，共 75 條。
 
 ### 解讀情境 A 的結果
 

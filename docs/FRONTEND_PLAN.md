@@ -64,10 +64,14 @@ git show feat/booking-core:docs/PLAN.md   # 核心的進度
 | 畫面 | 狀態 | 設計稿 | 程式 |
 |---|---|---|---|
 | 監控與告警 `/admin/monitor` | 已完成，以真正的 API 確認 | 有 | `src/features/monitoring/` |
-| 使用者 `/admin/users`、日誌 `/admin/logs` | 已完成，以真正的 API 確認 | 沒有，使用 Ant Design 標準元件 | `src/features/admin/` |
-| 建立、修改、發布與刪除活動 | 未開始，後端已完成 | 待繪製 | |
-| 座位匯入、報表匯出 | 未開始，後端已完成 | 待繪製 | |
+| 使用者 `/admin/users`、日誌 `/admin/logs` | 已完成，以真正的 API 確認 | 待補繪，依現有的畫面 | `src/features/admin/` |
+| 建立與修改活動，包含區域與票價、`version_conflict` | 未開始，後端已完成 | 待繪製 | |
+| 發布與刪除活動、自己的草稿列表 | 未開始，後端已完成 | 待繪製 | |
+| 座位匯入：上傳、進度、錯誤報告 | 未開始，後端已完成 | 待繪製 | |
+| 報表匯出：選擇時區、進度、下載、刪除 | 未開始，後端已完成 | 待繪製 | |
 | Admin 訂單管理 | 未開始，後端已完成 | 待繪製 | |
+| 登入、註冊、活動列表、我的訂單 | 第一輪已完成 | 待補繪，依現有的畫面 | `src/features/auth/`、`events/`、`orders/` |
+| 錯誤提示：`event_already_published`、`zone_has_seats`、`sale_period_ended`、`job_not_ready`、`export_expired`、`too_many_uploads`、`too_many_exports` | 隨對應的畫面加入 | 待補繪 | |
 
 **可沿用的部分**
 

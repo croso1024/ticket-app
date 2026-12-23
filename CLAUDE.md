@@ -26,6 +26,8 @@
 | `AI_USAGE.md`、`docs/AI_ERROR_LOG.md` | 前者為代表案例，後者為完整紀錄 |
 | `docs/PLAN.md` | 進度、剩餘的工作與待決定的事項。**唯一的工作紀錄**，不另外建立計畫或交接文件 |
 
+前端畫面另有公開的[設計稿](https://claude.ai/artifact/6otHeowiSnBEVJyMgnvno4#page-3f93798dabc7)，使用方式見 `docs/DEVELOPMENT.md`「新增功能時」的前端部分。
+
 `PLAN.md` 以外的文件只描述目前的狀態，不寫開發過程、分支名稱與工作項目的編號。
 
 ## 決策

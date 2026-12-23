@@ -72,7 +72,7 @@ docker compose -p ticket-app-second-test -f compose.test.yaml run --build --rm t
 
 **前端**
 
-- 版面與配色依一份未公開的設計稿實作。所有畫面都已完成，之後以既有的畫面與 `DESIGN.md` 為準；新的畫面使用 Ant Design 標準元件，並沿用 `app/theme.ts` 的配色。
+- 版面與配色依[設計稿](https://claude.ai/artifact/6otHeowiSnBEVJyMgnvno4#page-3f93798dabc7)實作，不需登入即可檢視，其中「10 帳號與管理」依已實作的畫面補繪。所有畫面都已完成，設計稿與既有的畫面或 `DESIGN.md` 不同時，以後兩者為準；新的畫面使用 Ant Design 標準元件，並沿用 `app/theme.ts` 的配色。
 - 只依 `error.code` 判斷，不依 `message` 或狀態碼（`DESIGN.md`「錯誤格式」）。
 - 狀態標籤使用 `shared/StatusTag.tsx`，錯誤使用 `shared/errors`，無法復原的操作使用 `shared/ConfirmModal.tsx`，以 `cursor` 分頁的列表於操作後以 `shared/cursorList.ts` 更新。
 - 測試填寫整個表單時以貼上代替逐字輸入。與後端的併發測試同時執行時 CPU 會滿載，逐字輸入可能超過時間上限；檢查輸入行為的測試除外。

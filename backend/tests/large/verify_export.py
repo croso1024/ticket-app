@@ -6,7 +6,7 @@
         sh -c "cd backend && python -m tests.large.verify_export"
 
 匯出途中另外匯入 100,000 個座位，兩者共用同一個 worker。下載後逐列與資料庫比對，任何不符都會失敗。
-結束時刪除自己建立的資料。結果以 JSON 輸出；記憶體由主機讀取容器的 cgroup，做法見 docs/PLAN.md。
+結束時刪除自己建立的資料。結果以 JSON 輸出；記憶體由主機讀取容器的 cgroup，做法見 docs/MEASUREMENTS.md。
 """
 
 import argparse

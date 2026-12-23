@@ -1,10 +1,11 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { Button } from 'antd'
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { ApiError } from '@/api/errors'
 import type { Event, ExportJob } from '@/api/types'
-import { canExportReports, useUser } from '@/features/auth/session'
+import { canExportReports, canManageEvent, useUser } from '@/features/auth/session'
 import { eventQuery } from '@/features/events/queries'
 import { PageError, PageLoading } from '@/shared/PageState'
 import { clockOffset } from '@/shared/time/serverClock'
@@ -42,6 +43,8 @@ function ReportsLoader({ id }: { id: number }) {
 
 /** 匯出的回應沒有 `server_time`，因此以活動的回應校正時間。 */
 function Reports({ event, offset }: { event: Event; offset: number }) {
+  const user = useUser()
+  const navigate = useNavigate()
   const list = useInfiniteQuery(exportListQuery(event.id))
   const create = useCreateExport(event.id)
   const download = useDownloadReport(event.id, offset)
@@ -57,14 +60,19 @@ function Reports({ event, offset }: { event: Event; offset: number }) {
   if (isReportsUnavailable(list.error)) return <PageError error={list.error} />
   return (
     <main className={`${ui.page} ${ui.narrow}`}>
-      <div>
-        <Link to={`/events/${event.id}`} className={styles.back}>
-          返回活動頁
-        </Link>
-        <h1>報表</h1>
-        <span className={ui.secondary}>
-          {event.title}，活動編號 {event.id}
-        </span>
+      <div className={styles.head}>
+        <div>
+          <Link to={`/events/${event.id}`} className={styles.back}>
+            返回活動頁
+          </Link>
+          <h1>報表</h1>
+          <span className={ui.secondary}>
+            {event.title}，活動編號 {event.id}
+          </span>
+        </div>
+        {canManageEvent(user, event) && (
+          <Button onClick={() => void navigate(`/events/${event.id}/manage`)}>管理活動</Button>
+        )}
       </div>
       <ExportForm
         create={create}

@@ -94,6 +94,9 @@ export const canBuy = (user: User) => user.role !== 'viewer'
 /** 監控、使用者管理、日誌查詢與所有人的訂單只開放 Admin。 */
 export const isAdmin = (user: User) => user.role === 'admin'
 
+/** Viewer 只能瀏覽，不可建立活動。 */
+export const canCreateEvent = (user: User) => user.role !== 'viewer'
+
 /** 修改、發布、刪除活動與匯入座位。建立者被改為 Viewer 後即不可使用，因此不可只比對編號。 */
 export const canManageEvent = (user: User, event: Pick<EventContent, 'created_by'>) =>
   isAdmin(user) || (user.role === 'user' && user.id === event.created_by)

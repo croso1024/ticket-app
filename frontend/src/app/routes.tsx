@@ -10,6 +10,9 @@ import { UsersPage } from '@/features/admin/UsersPage'
 import { RequireAdmin } from '@/features/auth/RequireAdmin'
 import { RequireBuyer } from '@/features/auth/RequireBuyer'
 import { RequireLogin } from '@/features/auth/RequireLogin'
+import { RequireOrganizer } from '@/features/auth/RequireOrganizer'
+import { EventManagePage } from '@/features/events/EventManagePage'
+import { EventNewPage } from '@/features/events/EventNewPage'
 import { EventPage } from '@/features/events/EventPage'
 import { EventsPage } from '@/features/events/EventsPage'
 import { OrderPage } from '@/features/orders/OrderPage'
@@ -42,6 +45,13 @@ export const routes: RouteObject[] = [
               { path: '/events', element: <EventsPage /> },
               { path: '/events/:eventId', element: <EventPage /> },
               { path: '/events/:eventId/reports', element: <ReportsPage /> },
+              {
+                element: <RequireOrganizer />,
+                children: [
+                  { path: '/events/new', element: <EventNewPage /> },
+                  { path: '/events/:eventId/manage', element: <EventManagePage /> },
+                ],
+              },
               {
                 element: <RequireBuyer />,
                 children: [

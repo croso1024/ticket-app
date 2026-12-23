@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { isValidElement } from 'react'
-import type { RouteObject } from 'react-router'
+import { matchRoutes, type RouteObject } from 'react-router'
 import { expect, test } from 'vitest'
 
 import { RequireAdmin } from '@/features/auth/RequireAdmin'
@@ -20,6 +20,14 @@ test('Gateway 對每個第一層路徑都回傳 index.html', () => {
   const config = readFileSync(join(process.cwd(), '../infra/gateway/nginx.conf'), 'utf8')
   const [, prefixes] = /location ~ \^\/\(([a-z|]+)\)\(\/\|\$\)/.exec(config) ?? []
   expect(prefixes?.split('|').sort()).toEqual([...new Set(topLevelPaths(routes))].sort())
+})
+
+test.each([
+  ['/events/new', '/events/new'],
+  ['/events/12', '/events/:eventId'],
+  ['/events/12/manage', '/events/:eventId/manage'],
+])('%s 對應到 %s', (path, expected) => {
+  expect(matchRoutes(routes, path)?.at(-1)?.route.path).toBe(expected)
 })
 
 /** 各路徑是否位於 `RequireAdmin` 之下。 */

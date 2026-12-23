@@ -3,11 +3,12 @@ import {
   type InfiniteData,
   type UseInfiniteQueryResult,
 } from '@tanstack/react-query'
-import { Button, Empty, Input, Select } from 'antd'
-import { Link, useSearchParams } from 'react-router'
+import { Button, Empty, Input, Segmented, Select } from 'antd'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { EVENT_SORTS, type EventFilter, type EventSort } from '@/api/events'
 import type { EventContent, Page } from '@/api/types'
+import { canCreateEvent, canManageEvent, useUser } from '@/features/auth/session'
 import { ErrorNotice } from '@/shared/errors/NoticeBox'
 import { PageError, PageLoading } from '@/shared/PageState'
 import { formatDateTime, formatMoney } from '@/shared/format'
@@ -25,30 +26,73 @@ const SORT_NAMES: Record<EventSort, string> = {
   '-sale_starts_at': '開賣時間由晚到早',
 }
 
+const STATUSES = [
+  { value: 'draft', label: '草稿' },
+  { value: 'published', label: '已發布' },
+] as const
+
 /** 篩選條件存放在網址，重新整理或返回時保留。 */
-function readFilter(params: URLSearchParams): EventFilter {
+function readFilter(params: URLSearchParams, canChooseMine: boolean): EventFilter {
   const sort = EVENT_SORTS.find((item) => item === params.get('sort')) ?? '-created_at'
-  return { q: params.get('q') || undefined, category: params.get('category') || undefined, sort }
+  return {
+    q: params.get('q') || undefined,
+    category: params.get('category') || undefined,
+    status: STATUSES.find(({ value }) => value === params.get('status'))?.value,
+    mine: canChooseMine && params.get('mine') === 'true' ? true : undefined,
+    sort,
+  }
 }
 
 export function EventsPage() {
+  const user = useUser()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const filter = readFilter(params)
+  const canCreate = canCreateEvent(user)
+  const filter = readFilter(params, canCreate)
   const query = useInfiniteQuery(eventListQuery(filter))
 
-  const change = (name: keyof EventFilter, value: string) =>
+  const change = (name: keyof EventFilter, value: string | undefined) =>
     setParams((current) => {
       const next = new URLSearchParams(current)
-      if (value.trim()) next.set(name, value.trim())
+      if (value?.trim()) next.set(name, value.trim())
       else next.delete(name)
       return next
     })
 
   return (
     <main className={`${ui.page} ${ui.narrow}`}>
-      <h1>活動</h1>
+      <div className={styles.top}>
+        <h1>活動</h1>
+        {canCreate && (
+          <Button type="primary" onClick={() => void navigate('/events/new')}>
+            建立活動
+          </Button>
+        )}
+      </div>
       <div className={styles.filters}>
+        {canCreate && (
+          <Segmented
+            className={styles.views}
+            aria-label="活動範圍"
+            value={filter.mine ? 'mine' : 'all'}
+            options={[
+              { value: 'all', label: '所有活動' },
+              { value: 'mine', label: '我的活動' },
+            ]}
+            onChange={(value) => change('mine', value === 'mine' ? 'true' : undefined)}
+          />
+        )}
+        <Select
+          className={styles.status}
+          value={filter.status}
+          placeholder="所有狀態"
+          aria-label="狀態"
+          allowClear
+          options={[...STATUSES]}
+          onChange={(value: string | undefined) => change('status', value)}
+        />
         <Input.Search
+          className={styles.search}
           key={`q-${filter.q ?? ''}`}
           defaultValue={filter.q}
           placeholder="搜尋活動標題"
@@ -99,7 +143,11 @@ function EventList({ query }: { query: EventListResult }) {
       ))}
       {query.isFetchNextPageError && <ErrorNotice error={query.error} />}
       {query.hasNextPage && (
-        <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+        <Button
+          className={styles.more}
+          loading={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
           載入更多
         </Button>
       )}
@@ -108,13 +156,22 @@ function EventList({ query }: { query: EventListResult }) {
 }
 
 function EventItem({ event, offset }: { event: EventContent; offset: number }) {
+  const user = useUser()
   const phase = useServerClock(offset, (now) => salePhase(event, now))
+  // 草稿還不能購票，因此直接進入管理頁（U18）
+  const isManageable = event.status === 'draft' && canManageEvent(user, event)
   const prices = event.zones.map((zone) => zone.price)
   const [low, high] = [Math.min(...prices), Math.max(...prices)]
   return (
-    <Link to={`/events/${event.id}`} className={`${ui.card} ${styles.item}`}>
+    <Link
+      to={isManageable ? `/events/${event.id}/manage` : `/events/${event.id}`}
+      className={`${ui.card} ${styles.item}`}
+    >
       <div>
-        <h2>{event.title}</h2>
+        <div className={styles.title}>
+          <h2>{event.title}</h2>
+          {event.created_by === user.id && <span className={styles.own}>我建立的</span>}
+        </div>
         <div className={ui.secondary}>
           {event.category}，{event.venue}
         </div>

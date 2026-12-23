@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router'
 import { ApiError, hasCode } from '@/api/errors'
 import type { SeatSelection } from '@/api/orders'
 import type { Event, SaleStatus } from '@/api/types'
-import { canBuy, canExportReports, isAdmin, useUser } from '@/features/auth/session'
+import { canBuy, canExportReports, canManageEvent, isAdmin, useUser } from '@/features/auth/session'
 import { activeOrdersQuery } from '@/features/orders/queries'
 import { useOrderPlacement } from '@/features/orders/useOrderPlacement'
 import { ownSeats } from '@/features/seats/seatLook'
@@ -109,6 +109,9 @@ function EventDetail({ event, offset }: { event: Event; offset: number }) {
           {!seats.layoutError && <ConnectionState status={seats.status} />}
           {canExportReports(user, event) && (
             <div className={styles.actions}>
+              {canManageEvent(user, event) && (
+                <Button onClick={() => void navigate(`/events/${event.id}/manage`)}>管理活動</Button>
+              )}
               <Button onClick={() => void navigate(`/events/${event.id}/reports`)}>報表</Button>
               {isAdmin(user) && <EndSaleButton event={event} phase={phase} />}
             </div>

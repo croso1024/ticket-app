@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
 
@@ -78,6 +78,21 @@ test.each(['admin', 'viewer'] as const)('%s 由活動頁進入報表', async (ro
   expect(await screen.findByText('冬日星光演唱會，活動編號 1')).toBeInTheDocument()
   await user.click(screen.getByRole('link', { name: '返回活動頁' }))
   expect(currentPath()).toBe('/events/1')
+})
+
+test('報表與管理頁可互相前往，Viewer 沒有管理的入口', async () => {
+  startReports('admin')
+  const { user, currentPath } = renderApp(PAGE)
+  await user.click(await screen.findByRole('button', { name: '管理活動' }))
+  expect(currentPath()).toBe('/events/1/manage')
+  await user.click(await screen.findByRole('button', { name: '報表' }))
+  expect(currentPath()).toBe(PAGE)
+  cleanup()
+
+  startReports('viewer')
+  renderApp(PAGE)
+  await screen.findByRole('button', { name: '開始匯出' })
+  expect(screen.queryByRole('button', { name: '管理活動' })).not.toBeInTheDocument()
 })
 
 test('活動建立者可匯出自己的草稿', async () => {

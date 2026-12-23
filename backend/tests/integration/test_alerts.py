@@ -16,7 +16,7 @@ from tests.support.alerts import (
     read_active,
     running_checker,
 )
-from tests.support.api import error_code
+from tests.support.api import error_code, make_settings, running_api
 from tests.support.metrics import add_orders as add_order_metrics
 from tests.support.metrics import add_second
 from tests.support.waiting import wait_until_equal
@@ -523,6 +523,27 @@ async def test_running_api_reports_alerts(api, sql):
         "threshold": 10,
         "resolved_at": None,
     }
+
+
+async def test_monitoring_has_its_own_connection(database_url, sql):
+    """搶票占用連線池的所有連線時，最需要指標與告警，兩者仍須照常寫入。"""
+
+    async def is_recorded() -> tuple[bool, bool]:
+        """（有新的指標，有告警）。"""
+        return tuple(
+            await sql.fetchrow(
+                "SELECT EXISTS (SELECT FROM metric_seconds), EXISTS (SELECT FROM alerts)"
+            )
+        )
+
+    async with (
+        running_api(make_settings(database_url, db_pool_size=1)) as api,
+        api.runtime.db.autocommit(),
+    ):
+        # 只計算連線被占用之後才寫入的部分
+        await sql.execute("TRUNCATE metric_seconds, alerts")
+        await add_overdue_order(sql, 60)
+        await wait_until_equal(is_recorded, (True, True))
 
 
 async def test_event_of_the_alert(api, sql):

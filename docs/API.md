@@ -1,8 +1,8 @@
-# API 端點表
+# API 文件
 
-前後端實作的共同依據。行為規格與錯誤格式以 [DESIGN.md](../DESIGN.md) 為準，本文件只補上端點、授權與傳遞方式；兩者不一致時，以 `DESIGN.md` 為準。`B1`、`E3` 等編號為 `DESIGN.md` 第一節的規格。
+啟動服務後，可於 <http://localhost:8080/api/v1/docs> 以 Swagger UI 操作。行為規格與錯誤格式以 [DESIGN.md](../DESIGN.md) 為準，本文件只補上端點、授權與傳遞方式；兩者不一致時，以 `DESIGN.md` 為準。`B1`、`E3` 等編號為 `DESIGN.md` 第一節的規格。
 
-標示「**補充**」者為 `DESIGN.md` 沒有規定、由本文件決定的內容，集中列於[第六節](#六本文件補充的決定)。
+`DESIGN.md` 沒有規定、由本文件決定的內容，集中列於[第六節](#六本文件補充的決定)，curl 範例見[第七節](#七使用範例)。
 
 ## 一、通則
 
@@ -285,7 +285,7 @@
 | 內容不同 | 422 `idempotency_key_reused`（B18） |
 
 - `server_time` 不可使用保存的值，否則前端會以為鎖位時間重新開始計算（B24）。
-- 重送的回應帶有 `Idempotency-Replayed: true` 標頭。保存的訂單可能已改變狀態，前端看到此標頭時重新取得訂單。
+- 重送的回應帶有 `Idempotency-Replayed: true` 標頭。保存的訂單可能已改變狀態，因此前端下單成功後一律重新取得訂單。
 - 錯誤回應的 `request_id` 一律為這一次請求的編號。
 - 比對內容時，`seat_ids` 先排序再計算雜湊，順序不同視為相同內容。
 
@@ -588,7 +588,7 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - `seats` 訊息另有 `oldest_change_at`，為這則訊息中最早一筆變化的時間，只供量測推送的延遲。
 - 連線期間活動被刪除時，同樣以 `4404` 關閉。
 - `heartbeat` 的 `sent_at` 為送出的時間，由 API 的時鐘取得，只能與同一條連線的其他 `heartbeat` 比較（`DESIGN.md` R9）。
-- 訊息不壓縮。客戶端傳送超過 100 則訊息，或單一訊息超過 4KB 時，會中斷連線。
+- 訊息不壓縮。客戶端傳送達到 100 則訊息，或單一訊息超過 4KB 時，會中斷連線。
 - 只能以 `@requires_login` 宣告授權，沒有定義角色不符時的關閉代碼。
 
 未登入與找不到活動時，必須先接受連線再關閉。瀏覽器無法讀取握手失敗的狀態碼，直接拒絕會讓前端無法分辨原因而不斷重連。
@@ -608,7 +608,7 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - **傳送端**：先產生要送出的 bytes，再對同一份 bytes 計算簽章，不可在計算後重新序列化。
 - **接收端**：在解析 JSON 之前，以收到的原始 bytes 驗證，並使用固定時間的比較（例如 `hmac.compare_digest`）。
 
-測試向量，兩個服務的單元測試都應包含。內容為一行、結尾沒有換行，共 103 bytes：
+測試向量，兩個服務的單元測試都包含同一份。內容為一行、結尾沒有換行，共 103 bytes：
 
 ```json
 {"payment_id":9001,"status":"succeeded","amount":10080,"request_id":"9f2c41d87b3e4a5f8c6d1e2f3a4b5c6d"}
@@ -650,13 +650,13 @@ X-Payment-Signature: sha256=d932ad3d6e418243cf94156a203787cfe8813a8d3f188fe86edf
 | 429 | `too_many_uploads` | 同時上傳的檔案過多，稍後以相同的檔案重試即可（I21） |
 | 429 | `too_many_exports` | 自己未完成的匯出已達上限，須等待完成或刪除其中一個（P13） |
 
-使用者會遇到的 `code`，顯示的文字見設計稿的「錯誤提示」。共用的文字位於 `frontend/src/shared/errors/messages.ts`，購票與訂單專用的位於 `frontend/src/features/events/PurchaseError.tsx` 與 `frontend/src/features/orders/OrderPanel.tsx`。
+使用者會看到的文字由前端依 `code` 產生。共用的文字位於 `frontend/src/shared/errors/messages.ts`，購票與訂單專用的位於 `frontend/src/features/events/PurchaseError.tsx` 與 `frontend/src/features/orders/OrderPanel.tsx`。
 
 ### 補充的 details
 
 | `code` | `details` 的內容 |
 |---|---|
-| `validation_failed` | `{ "fields": [{ "field": "quantity", "message": "…" }] }` |
+| `validation_failed` | `{ "fields": [{ "field": "quantity", "message": "…" }] }`。巢狀的欄位為 `zones.0.price` 的格式 |
 | `version_conflict` | `{ "current_version": 4 }` |
 | `import_in_progress` | `{ "import_id": 88 }`，供前端連結到進度 |
 | `file_too_large` | `{ "max_bytes": 20971520 }`；由 Nginx 產生時不提供 |

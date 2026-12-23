@@ -21,4 +21,8 @@ export const theme: ThemeConfig = {
     controlHeightLG: 48,
     fontFamily: "'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', system-ui, sans-serif",
   },
+  components: {
+    // 預設與頁面的底色相同，看不出範圍
+    Segmented: { trackBg: '#E1E5EB', itemColor: '#14171F' },
+  },
 }

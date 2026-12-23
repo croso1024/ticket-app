@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 
+import { MOCK_USERS } from '@/mocks/auth'
 import { api, errorResponse } from '@/mocks/http'
 import { regularZone, type TicketingMock } from '@/mocks/ticketing'
 import { renderApp } from '@/test/renderApp'
@@ -110,4 +111,92 @@ test('結束售票沒有收到回應時，以最新的狀態顯示', async () =>
   await user.click(await screen.findByRole('button', { name: '提前結束售票' }))
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '結束售票' }))
   expect(await screen.findByText('售票結束')).toBeInTheDocument()
+})
+
+// ---- 我的活動與管理的入口 ----
+
+/** 活動 1 由 Admin 建立且已發布；2 為 User 的草稿；3 為 User 已發布的活動；4 為 Admin 的草稿。 */
+function addManaged(mock: TicketingMock) {
+  const own = { created_by: MOCK_USERS.user.id }
+  mock.addEvent({ ...own, id: 2, title: '我的草稿', status: 'draft', created_at: fromNow(-10) }, ZONES)
+  mock.addEvent({ ...own, id: 3, title: '我的已發布', created_at: fromNow(-20) }, ZONES)
+  mock.addEvent({ id: 4, title: 'Admin 的草稿', status: 'draft', created_at: fromNow(-30) }, ZONES)
+}
+const choose = async (user: ReturnType<typeof renderApp>['user'], name: string, option: string) => {
+  await user.click(screen.getByRole('combobox', { name }))
+  await user.click(await screen.findByText(option, { selector: '.ant-select-item-option-content' }))
+}
+
+test('切換我的活動與狀態，條件存放在網址', async () => {
+  const { mock } = startTicketing()
+  addManaged(mock)
+  const { user, currentPath } = renderApp('/events')
+  await waitFor(() => expect(titles()).toEqual(['我的草稿', '我的已發布', '冬日星光演唱會']))
+  await user.click(screen.getByText('我的活動'))
+  await waitFor(() => expect(titles()).toEqual(['我的草稿', '我的已發布']))
+  expect(currentPath()).toBe('/events?mine=true')
+  await choose(user, '狀態', '已發布')
+  await waitFor(() => expect(titles()).toEqual(['我的已發布']))
+  expect(currentPath()).toBe('/events?mine=true&status=published')
+  // 狀態在兩個檢視都有效
+  await user.click(screen.getByText('所有活動'))
+  await waitFor(() => expect(titles()).toEqual(['我的已發布', '冬日星光演唱會']))
+  expect(currentPath()).toBe('/events?status=published')
+})
+
+test('由網址還原篩選，無法辨識的狀態視為沒有篩選', async () => {
+  const { mock } = startTicketing()
+  addManaged(mock)
+  const { router } = renderApp('/events?mine=true&status=draft')
+  await waitFor(() => expect(titles()).toEqual(['我的草稿']))
+  expect(screen.getByRole('radio', { name: '我的活動' })).toBeChecked()
+  await act(() => router.navigate('/events?status=deleted'))
+  await waitFor(() => expect(titles()).toHaveLength(3))
+})
+
+test('標示自己建立的活動；自己的草稿直接進入管理頁，其餘為活動頁', async () => {
+  const { mock } = startTicketing()
+  addManaged(mock)
+  renderApp('/events')
+  const link = (name: RegExp) => screen.getByRole('link', { name })
+  expect(await screen.findByRole('link', { name: /我的草稿/ })).toHaveAttribute('href', '/events/2/manage')
+  expect(link(/我的草稿/)).toHaveTextContent('我建立的')
+  expect(link(/我的已發布/)).toHaveAttribute('href', '/events/3')
+  expect(link(/我的已發布/)).toHaveTextContent('我建立的')
+  expect(link(/冬日星光演唱會/)).not.toHaveTextContent('我建立的')
+})
+
+test('Admin 可由列表管理他人的草稿', async () => {
+  const { mock } = startTicketing('admin')
+  addManaged(mock)
+  renderApp('/events')
+  const item = await screen.findByRole('link', { name: /我的草稿/ })
+  expect(item).toHaveAttribute('href', '/events/2/manage')
+  expect(item).not.toHaveTextContent('我建立的')
+})
+
+test('Viewer 沒有我的活動與建立活動，網址的 mine 不生效', async () => {
+  startTicketing('viewer')
+  renderApp('/events?mine=true')
+  expect(await screen.findByRole('link', { name: /冬日星光演唱會/ })).toBeInTheDocument()
+  expect(screen.queryByText('我的活動')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '建立活動' })).not.toBeInTheDocument()
+})
+
+test.each([
+  ['admin', 3, true],
+  ['user', 3, true],
+  ['user', 1, false],
+  ['viewer', 3, false],
+] as const)('%s 在活動 %i 的管理入口：%s', async (role, id, isVisible) => {
+  const { mock } = startTicketing(role)
+  addManaged(mock)
+  const { user, currentPath } = renderApp(`/events/${id}`)
+  await screen.findByText('販售中')
+  const button = screen.queryByRole('button', { name: '管理活動' })
+  expect(button !== null).toBe(isVisible)
+  if (button) {
+    await user.click(button)
+    expect(currentPath()).toBe(`/events/${id}/manage`)
+  }
 })

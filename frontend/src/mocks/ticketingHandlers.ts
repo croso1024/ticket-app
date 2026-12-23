@@ -1,7 +1,7 @@
 import { http, HttpResponse, type JsonBodyType, type RequestHandler } from 'msw'
 
 import type { OrderRequest } from '@/api/orders'
-import type { User } from '@/api/types'
+import type { EventContent, User } from '@/api/types'
 
 import { api, errorResponse, pageOf, type CurrentUser } from './http'
 import { Rejection, type TicketingMock } from './ticketing'
@@ -10,13 +10,16 @@ import { Rejection, type TicketingMock } from './ticketing'
 async function respond(
   currentUser: CurrentUser,
   action: (user: User) => JsonBodyType,
-  { status = 200, buyersOnly = false } = {},
+  { status = 200, exceptViewer = false } = {},
 ) {
   const user = await currentUser()
   if (user === null) return errorResponse(401, 'unauthenticated')
-  if (buyersOnly && user.role === 'viewer') return errorResponse(403, 'forbidden')
+  if (exceptViewer && user.role === 'viewer') return errorResponse(403, 'forbidden')
   try {
-    return HttpResponse.json(action(user), { status })
+    const content = action(user)
+    return status === 204
+      ? new HttpResponse<any>(null, { status }) // eslint-disable-line @typescript-eslint/no-explicit-any
+      : HttpResponse.json(content, { status })
   } catch (error) {
     if (error instanceof Rejection) return errorResponse(error.status, error.code, error.details)
     throw error
@@ -30,7 +33,15 @@ const page = (items: object[], query: URLSearchParams) =>
 
 const idOf = (params: Record<string, string | readonly string[] | undefined>) => Number(params.id)
 
+/** 單一活動的回應。 */
+const withServerTime = (event: EventContent) =>
+  ({ ...event, server_time: serverTime() }) as unknown as JsonBodyType
+
+const readBody = async (request: Request) => (await request.json()) as Record<string, unknown>
+
 export function eventHandlers(mock: TicketingMock, currentUser: CurrentUser): RequestHandler[] {
+  // 建立與管理活動不開放給 Viewer，在檢查內容之前就會拒絕
+  const exceptViewer = true
   return [
     http.get(api('/events'), ({ request }) => {
       const query = new URL(request.url).searchParams
@@ -42,8 +53,10 @@ export function eventHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
           .listEvents(user)
           .filter(
             (event) =>
-              event.title.includes(query.get('q') ?? '') &&
-              [null, event.category].includes(query.get('category')),
+              event.title.toLowerCase().includes((query.get('q') ?? '').toLowerCase()) &&
+              [null, event.category].includes(query.get('category')) &&
+              (query.get('status') ?? event.status) === event.status &&
+              (query.get('mine') !== 'true' || event.created_by === user.id),
           )
           .sort((a, b) => direction * (a[field].localeCompare(b[field]) || a.id - b.id))
         return page(events, query)
@@ -52,20 +65,50 @@ export function eventHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
     http.post(api('/admin/events/:id/end-sale'), ({ params }) =>
       respond(currentUser, (user) => {
         if (user.role !== 'admin') throw new Rejection(403, 'forbidden')
-        return { ...mock.endSale(idOf(params)), server_time: serverTime() } as unknown as JsonBodyType
+        return withServerTime(mock.endSale(idOf(params)))
       }),
     ),
     http.get(api('/events/:id'), ({ params }) =>
-      respond(currentUser, (user) => ({
-        ...mock.getEvent(user, idOf(params)),
-        server_time: serverTime(),
-      })),
+      respond(currentUser, (user) => withServerTime(mock.getEvent(user, idOf(params)))),
+    ),
+    http.post(api('/events'), async ({ request }) => {
+      const body = await readBody(request)
+      return respond(currentUser, (user) => withServerTime(mock.createEvent(user, body)), {
+        status: 201,
+        exceptViewer,
+      })
+    }),
+    http.patch(api('/events/:id'), async ({ params, request }) => {
+      const body = await readBody(request)
+      return respond(
+        currentUser,
+        (user) => withServerTime(mock.updateEvent(user, idOf(params), body)),
+        { exceptViewer },
+      )
+    }),
+    http.post(api('/events/:id/publish'), async ({ params, request }) => {
+      const { version } = await readBody(request)
+      return respond(
+        currentUser,
+        (user) => withServerTime(mock.publishEvent(user, idOf(params), version)),
+        { exceptViewer },
+      )
+    }),
+    http.delete(api('/events/:id'), ({ params }) =>
+      respond(
+        currentUser,
+        (user) => {
+          mock.deleteEvent(user, idOf(params))
+          return null
+        },
+        { status: 204, exceptViewer },
+      ),
     ),
   ]
 }
 
 export function orderHandlers(mock: TicketingMock, currentUser: CurrentUser): RequestHandler[] {
-  const buyersOnly = true
+  const exceptViewer = true
   return [
     http.post(api('/orders'), async ({ request }) => {
       const body = (await request.json()) as OrderRequest
@@ -77,7 +120,7 @@ export function orderHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
           isReplayed = result.replayed
           return result.order as unknown as JsonBodyType
         },
-        { status: 201, buyersOnly },
+        { status: 201, exceptViewer },
       )
       if (isReplayed) response.headers.set('Idempotency-Replayed', 'true')
       return response
@@ -92,23 +135,23 @@ export function orderHandlers(mock: TicketingMock, currentUser: CurrentUser): Re
             mock.listOrders(user, eventId === null ? null : Number(eventId), query.getAll('status')),
             query,
           ),
-        { buyersOnly },
+        { exceptViewer },
       )
     }),
     http.get(api('/orders/:id'), ({ params }) =>
       respond(currentUser, (user) => mock.getOrder(user, idOf(params)) as unknown as JsonBodyType, {
-        buyersOnly,
+        exceptViewer,
       }),
     ),
     http.post(api('/orders/:id/payments'), ({ params }) =>
       respond(currentUser, (user) => mock.startPayment(user, idOf(params)) as unknown as JsonBodyType, {
         status: 202,
-        buyersOnly,
+        exceptViewer,
       }),
     ),
     http.post(api('/orders/:id/cancel'), ({ params }) =>
       respond(currentUser, (user) => mock.cancelOrder(user, idOf(params)) as unknown as JsonBodyType, {
-        buyersOnly,
+        exceptViewer,
       }),
     ),
   ]

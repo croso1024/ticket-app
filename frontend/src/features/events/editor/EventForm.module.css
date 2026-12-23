@@ -1,0 +1,174 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 24px;
+}
+
+.form h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  align-items: start;
+  gap: 24px 40px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field label {
+  font-weight: 500;
+}
+
+.field .description {
+  min-height: 150px;
+}
+
+.error {
+  color: #c4210f;
+  font-size: 13px;
+}
+
+.locked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #3c4452;
+}
+
+.zones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
+  gap: 10px;
+}
+
+.zone > span {
+  font-weight: 500;
+}
+
+.zone > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zone .price {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.add {
+  align-self: flex-start;
+}
+
+.original {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  /* 描述最多 5000 字 */
+  max-height: 160px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border-radius: 4px;
+  background: #ffe9c7;
+  color: #5c3700;
+  font-size: 13px;
+}
+
+.original span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.original button {
+  position: sticky;
+  top: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid #e6e9ee;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.back {
+  font-weight: 600;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 32px;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  overflow-wrap: anywhere;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.others {
+  margin: 0;
+  padding-left: 20px;
+}

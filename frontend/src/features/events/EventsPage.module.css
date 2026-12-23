@@ -1,3 +1,11 @@
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;
@@ -8,8 +16,33 @@
   flex: 1 1 200px;
 }
 
-.filters > :first-child {
+.filters > .views {
+  flex: none;
+}
+
+.filters > .status {
+  flex: 0 1 130px;
+}
+
+.filters > .search {
   flex-grow: 2;
+}
+
+.more {
+  align-self: center;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.own {
+  color: #1d5fd1;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .item {

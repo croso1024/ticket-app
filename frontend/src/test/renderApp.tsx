@@ -18,6 +18,7 @@ export function renderApp(path: string) {
   return {
     user: userEvent.setup(),
     queryClient,
+    router,
     currentPath: () => router.state.location.pathname + router.state.location.search,
   }
 }

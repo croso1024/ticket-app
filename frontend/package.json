@@ -18,6 +18,7 @@
     "@ant-design/icons": "^6.3.4",
     "@tanstack/react-query": "^5.108.9",
     "antd": "^6.7.4",
+    "dayjs": "^1.11.23",
     "echarts": "^6.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

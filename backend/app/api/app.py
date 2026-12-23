@@ -16,6 +16,7 @@ from app.modules.events.router import router as events_router
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
+from app.modules.reports.router import router as exports_router
 from app.modules.seat_import.router import router as imports_router
 from app.runtime import capture_library_logs, create_runtime
 
@@ -54,6 +55,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
         orders_router,
         admin_orders_router,
         payments_router,
+        exports_router,
         health.router,
         docs.router,
     ):

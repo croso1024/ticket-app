@@ -1,0 +1,172 @@
+"""建立、查詢與下載報表。產生報表的背景工作在 jobs.py。"""
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.api.pagination import decode_cursor, encode_cursor
+from app.core.context import current_request_id
+from app.core.database import Database
+from app.core.errors import AppError, ErrorCode, field_error
+from app.modules.auth.roles import Role
+from app.modules.auth.service import User
+from app.modules.events.service import ensure_can_manage, load_visible_event
+from app.modules.reports.models import ExportJob, ExportJobList
+
+_JOB_COLUMNS = """
+    id, event_id, timezone, status, total_rows, processed_rows, failure_reason,
+    created_at, started_at, finished_at, expires_at
+"""
+# 只有 Admin 可看到別人建立的 job
+_VISIBLE_JOBS = "event_id = :event_id AND (:sees_all OR created_by = :user_id)"
+
+
+class ExportFileMissingError(Exception):
+    """下載途中檔案的分段消失。已開始回應，只能中斷連線，讓瀏覽器得知下載失敗。"""
+
+
+@dataclass(frozen=True, slots=True)
+class ReportFile:
+    size: int
+    chunks: AsyncIterator[bytes]
+
+
+async def create_export(
+    db: Database, user: User, event_id: int, timezone: str
+) -> tuple[ExportJob, bool]:
+    """建立 job，回傳 job 與這次是否為新建立。
+
+    同一人對同一活動與時區已有未完成的 job 時沿用（P6），避免連續點擊就排入多個相同的匯出。
+    """
+    async with db.transaction() as connection:
+        # 避免活動在檢查之後被刪除，寫入 job 時才因外鍵失敗
+        await connection.execute(
+            text("SELECT id FROM events WHERE id = :id FOR KEY SHARE"), {"id": event_id}
+        )
+        await _ensure_can_view(connection, user, event_id)
+        parameters = {"event_id": event_id, "user_id": user.id, "timezone": timezone}
+        job_id = await connection.scalar(
+            text("""
+                INSERT INTO export_jobs (event_id, created_by, timezone, request_id)
+                VALUES (:event_id, :user_id, :timezone, :request_id)
+                ON CONFLICT (event_id, created_by, timezone)
+                    WHERE status IN ('pending', 'running') DO NOTHING
+                RETURNING id
+            """),
+            {**parameters, "request_id": current_request_id()},
+        )
+        is_new = job_id is not None
+        if not is_new:
+            # 不限制狀態：衝突的 job 可能剛好在兩個敘述之間完成
+            job_id = await connection.scalar(
+                text("""
+                    SELECT max(id) FROM export_jobs
+                    WHERE event_id = :event_id AND created_by = :user_id AND timezone = :timezone
+                """),
+                parameters,
+            )
+        assert job_id is not None
+        return await _load_job(connection, user, event_id, job_id), is_new
+
+
+async def get_export(db: Database, user: User, event_id: int, export_id: int) -> ExportJob:
+    async with db.autocommit() as connection:
+        await _ensure_can_view(connection, user, event_id)
+        return await _load_job(connection, user, event_id, export_id)
+
+
+async def list_exports(
+    db: Database, user: User, event_id: int, *, limit: int, cursor: str | None
+) -> ExportJobList:
+    """由新到舊。"""
+    filters = {"event_id": event_id}
+    before_id = _last_id(decode_cursor(cursor, filters)) if cursor is not None else None
+    async with db.autocommit() as connection:
+        await _ensure_can_view(connection, user, event_id)
+        result = await connection.execute(
+            text(f"""
+                SELECT {_JOB_COLUMNS} FROM export_jobs
+                WHERE {_VISIBLE_JOBS} AND id < COALESCE(:before_id, 9223372036854775807)
+                ORDER BY id DESC LIMIT :limit
+            """),
+            # 多讀一筆，用來判斷是否還有下一頁
+            {**_visibility(user, event_id), "before_id": before_id, "limit": limit + 1},
+        )
+        jobs = [ExportJob.model_validate(dict(row)) for row in result.mappings()]
+    has_more = len(jobs) > limit
+    jobs = jobs[:limit]
+    next_cursor = encode_cursor([jobs[-1].id], filters) if has_more else None
+    return ExportJobList(items=jobs, next_cursor=next_cursor)
+
+
+async def open_report(db: Database, user: User, event_id: int, export_id: int) -> ReportFile:
+    """確認可以下載。內容於讀取時才分段查詢。"""
+    async with db.autocommit() as connection:
+        await _ensure_can_view(connection, user, event_id)
+        job = await _load_job(connection, user, event_id, export_id)
+        if job.status != "succeeded":
+            raise AppError(ErrorCode.JOB_NOT_READY, details={"status": job.status})
+        file_size = await connection.scalar(
+            text("""
+                SELECT file_size FROM export_jobs
+                WHERE id = :id AND expires_at > clock_timestamp()
+            """),
+            {"id": export_id},
+        )
+    if file_size is None:
+        raise AppError(ErrorCode.EXPORT_EXPIRED)
+    return ReportFile(file_size, _read_chunks(db, export_id, file_size))
+
+
+async def _read_chunks(db: Database, export_id: int, size: int) -> AsyncIterator[bytes]:
+    seq = sent = 0
+    while sent < size:
+        # 每段各自取得連線，下載緩慢時不會占用
+        async with db.autocommit() as connection:
+            chunk = await connection.scalar(
+                text("SELECT data FROM export_chunks WHERE job_id = :job_id AND seq = :seq"),
+                {"job_id": export_id, "seq": seq},
+            )
+        if chunk is None:
+            raise ExportFileMissingError(f"匯出 {export_id} 缺少第 {seq} 段")
+        yield chunk
+        sent += len(chunk)
+        seq += 1
+
+
+async def _ensure_can_view(connection: AsyncConnection, user: User, event_id: int) -> None:
+    """報表權限：Admin、活動建立者，以及 Viewer（只限已發布的活動）。
+
+    角色可能在匯出後改變，因此查詢與下載時都必須重新檢查。
+    """
+    event = await load_visible_event(connection, user, event_id)
+    if user.role is not Role.VIEWER:
+        ensure_can_manage(user, event)
+
+
+async def _load_job(
+    connection: AsyncConnection, user: User, event_id: int, export_id: int
+) -> ExportJob:
+    """`export_id` 必須屬於此活動，否則可透過自己的活動讀到別人的報表。"""
+    result = await connection.execute(
+        text(f"SELECT {_JOB_COLUMNS} FROM export_jobs WHERE id = :id AND {_VISIBLE_JOBS}"),
+        {"id": export_id, **_visibility(user, event_id)},
+    )
+    row = result.mappings().one_or_none()
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND)
+    return ExportJob.model_validate(dict(row))
+
+
+def _visibility(user: User, event_id: int) -> dict[str, Any]:
+    return {"event_id": event_id, "user_id": user.id, "sees_all": user.role is Role.ADMIN}
+
+
+def _last_id(position: list[Any]) -> int:
+    match position:
+        case [int(export_id)] if 0 < export_id < 2**63:
+            return export_id
+    raise field_error("cursor", "不是有效的 cursor")

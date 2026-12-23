@@ -45,6 +45,7 @@ class ErrorCode(Enum):
         "此 Idempotency-Key 已用於內容不同的請求",
     )
     JOB_NOT_READY = ("job_not_ready", 409, "工作尚未完成，請稍後再試")
+    EXPORT_EXPIRED = ("export_expired", 410, "報表已超過保留時間，請重新匯出")
     FILE_TOO_LARGE = ("file_too_large", 413, "檔案過大")
     PAYMENT_AMOUNT_MISMATCH = ("payment_amount_mismatch", 422, "金額與付款紀錄不同")
     VALIDATION_FAILED = ("validation_failed", 422, "欄位格式錯誤")

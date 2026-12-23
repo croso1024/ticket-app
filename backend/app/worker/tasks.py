@@ -6,6 +6,7 @@ from typing import Literal
 from app.core.config import Settings
 from app.modules.orders import expiry
 from app.modules.payments import jobs as payment_jobs
+from app.modules.reports import jobs as export_jobs
 from app.modules.seat_import import jobs as import_jobs
 from app.worker.runner import WorkerTask
 
@@ -26,5 +27,12 @@ def get_tasks(kind: WorkerKind, settings: Settings) -> Sequence[WorkerTask]:
                 WorkerTask(payment_jobs.REFUND_TASK_NAME, interval, payment_jobs.refund_payments),
             )
         case "batch":
-            # 報表匯出於第 10 項加入（docs/PLAN.md）
-            return (WorkerTask(import_jobs.TASK_NAME, interval, import_jobs.import_seats),)
+            return (
+                WorkerTask(import_jobs.TASK_NAME, interval, import_jobs.import_seats),
+                WorkerTask(export_jobs.TASK_NAME, interval, export_jobs.export_orders),
+                WorkerTask(
+                    export_jobs.CLEANUP_TASK_NAME,
+                    export_jobs.CLEANUP_INTERVAL_SECONDS,
+                    export_jobs.delete_expired_files,
+                ),
+            )

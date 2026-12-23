@@ -13,8 +13,8 @@ from app.modules.auth.roles import Role
 from app.modules.auth.service import User
 from app.modules.orders.models import Order, OrderContent, OrderList, OrderStatus
 
-# 已過期限但背景工作尚未處理的訂單，一律視為逾時（B25）
-_STATUS = """
+# 已過期限但背景工作尚未處理的訂單，一律視為逾時（B25）。`clock` 必須提供 server_time
+ORDER_STATUS = """
     CASE
         WHEN orders.status IN ('pending_payment', 'payment_processing')
              AND orders.hold_expires_at <= clock.server_time THEN 'expired'
@@ -23,7 +23,7 @@ _STATUS = """
 """
 
 _SELECT_ORDERS = f"""
-    SELECT orders.id, {_STATUS} AS status, orders.subtotal, orders.service_fee, orders.total,
+    SELECT orders.id, {ORDER_STATUS} AS status, orders.subtotal, orders.service_fee, orders.total,
            orders.hold_expires_at, orders.created_at, clock.server_time,
            json_build_object(
                'id', events.id, 'title', events.title, 'sale_ends_at', events.sale_ends_at
@@ -123,7 +123,7 @@ def build_list_query(
         conditions.append(f"{column} = :event_id")
         parameters["event_id"] = event_id
     if statuses:
-        conditions.append(f"{_STATUS} = ANY(CAST(:statuses AS text[]))")
+        conditions.append(f"{ORDER_STATUS} = ANY(CAST(:statuses AS text[]))")
         parameters["statuses"] = list(statuses)
     if before_id is not None:
         conditions.append("orders.id < :before_id")

@@ -2,7 +2,7 @@ import { noop, type InfiniteData, type QueryClient, type QueryKey } from '@tanst
 
 import type { CursorPage } from '@/api/types'
 
-type CursorPages<T> = InfiniteData<CursorPage<T>, string | undefined>
+export type CursorPages<T> = InfiniteData<CursorPage<T>, string | undefined>
 
 export const itemsOf = <T>(data: CursorPages<T> | undefined): T[] =>
   data?.pages.flatMap((page) => page.items) ?? []

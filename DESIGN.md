@@ -136,7 +136,7 @@
 | M1 | 監控只開放 Admin | L54 規定 Viewer 只能瀏覽活動、座位與報表 | 決定 |
 | M2 | 錯誤率只計算系統錯誤，購票失敗率另外列出 | 售完後的正常失敗不會被誤判為系統異常 | 決定 |
 | M3 | 告警涵蓋系統錯誤率、延遲、購票失敗率、背景工作停滯、付款太晚（M14）。以 10 秒計算，門檻為：系統錯誤率超過 1%；p95 超過 2 秒；購票失敗率超過 70%，且至少 20 次下單（M7）；背景工作等待超過 10 秒，退款為 30 秒（M11）。系統錯誤率另需至少 5 筆錯誤，p95 至少 20 個請求 | 能偵測 HTTP 全為 200 但使用者受害的情況。最少次數避免流量很低時，一次錯誤或一次慢請求就觸發；錯誤以筆數為準，流量低但全部失敗時仍能告警。門檻的依據見 `docs/MEASUREMENTS.md`「告警門檻的依據」。預設的 4 個 API 副本在正式壓測時沒有觸發任何告警，2 個副本則觸發延遲與系統錯誤率（`LOADTEST.md`） | 決定 |
-| M4 | 告警在監控後台即時顯示並保留紀錄 | 不依賴外部服務 | 決定 |
+| M4 | 告警在監控後台即時顯示並保留紀錄 | 不依賴外部服務。只顯示在監控頁，Admin 停在其他頁面時沒有提示，列為已知限制 | 決定 |
 | M5 | 程序當掉時，存取日誌與指標可遺失最後一批；座位事件不可遺失 | 座位事件需與座位變更一起提交 | 決定 |
 | M6 | 日誌與指標不自動清除 | 列為已知限制 | 決定 |
 | M7 | 購票失敗率 = `seats_unavailable` ÷（下單成功 + `seats_unavailable`），重送的請求不計。告警依活動分別判斷，活動沒有可購買座位時不觸發 | 售完、超過限購、非售票期間與欄位錯誤都不代表異常；系統錯誤已計入 M2 | 決定 |
@@ -676,6 +676,22 @@
 
    `backend/tests/concurrency/test_orders.py:37`：20 位使用者分散到兩個 API 副本，同時搶同一個座位，必須剛好一人成功，其餘得到 `seats_unavailable`。送出前先建立所有資料庫連線（`warm_up`），否則實際上會依序執行。
 
+   ```python
+   async def test_many_users_for_the_same_seat(replicas, sql):
+       """20 人同時搶同一個座位，只有一人成功，其餘都得到明確的失敗原因。"""
+       event = await create_published(replicas[0], await sign_in(replicas[0]))
+       [seat, *_] = await seat_ids(sql, event)
+       buyers = await sign_in_many(20, *replicas)
+       await warm_up(*replicas)
+       responses = await asyncio.gather(
+           *(request_order(buyer, event, seats=[seat]) for buyer in buyers)
+       )
+       assert Counter(map(outcome, responses)) == {"201": 1, "seats_unavailable": 19}
+       assert await sql.fetchval("SELECT count(*) FROM orders") == 1
+   ```
+
+   這個檔案的每個測試結束時，另由 `consistent_data`（`backend/tests/conftest.py:52`）檢查座位、訂單、額度、付款與座位事件是否一致，下方的輸出即來自這項檢查。
+
    將保護改為「先讀後寫」：移除 `FOR UPDATE SKIP LOCKED`，以及寫入時的狀態與張數檢查。20 人全部成功，同一個座位屬於 20 筆訂單：
 
    ```text
@@ -784,7 +800,21 @@
 
    暴露問題的情境是**多人同時在同一區配位，且座位足夠**。讀出後才在記憶體中挑選時，每個人都讀到相同的清單，也都選到最前面的座位：有鎖時會因衝突而失敗，明明還有座位卻買不到；沒有鎖時則重複售出。`SKIP LOCKED` 讓每個請求跳過別人已選的座位，直接取得下一個。
 
-   測試 `backend/tests/concurrency/test_orders.py:69`：40 個座位、20 人同時各買 2 張，必須全部成功且座位不重複。改為在記憶體中挑選後，20 人都得到座位 1 與 2：
+   測試 `backend/tests/concurrency/test_orders.py:69`：40 個座位、20 人同時各買 2 張，必須全部成功且座位不重複。
+
+   ```python
+   async def test_allocation_in_the_same_zone_never_conflicts(replicas, sql):
+       """座位剛好足夠時，每個人都必須配到不同的座位，不可因為選到相同的座位而失敗。"""
+       event = await create_published(replicas[0], await sign_in(replicas[0]), seats=40)
+       buyers = await sign_in_many(20, *replicas)
+       await warm_up(*replicas)
+       responses = await asyncio.gather(*(request_order(buyer, event, quantity=2) for buyer in buyers))
+       assert Counter(map(outcome, responses)) == {"201": 20}
+       assigned = [item["seat_id"] for response in responses for item in response.json()["items"]]
+       assert len(set(assigned)) == 40
+   ```
+
+   改為在記憶體中挑選後，20 人都得到座位 1 與 2：
 
    ```text
    E   AssertionError: 同一個座位屬於多筆有效的訂單

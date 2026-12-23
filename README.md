@@ -158,6 +158,7 @@ docker compose exec api python -m app.tools.consistency
 
 **監控與日誌**
 
+- 告警只顯示在監控頁，每秒更新。Admin 停在其他頁面時沒有提示，也沒有外部通知（M4）。
 - Gateway 的日誌只輸出到標準輸出，因此日誌查詢看不到（M12）；它自行產生的 502 與 504 也不計入錯誤率（M9）。
 - 日誌與指標不會自動清除（M6）。
 
@@ -171,7 +172,7 @@ docker compose exec api python -m app.tools.consistency
 
 - 行動裝置版面與多語系，操作介面只有桌面版的繁體中文。
 - 連號座位的配位（B14）、Email 驗證與忘記密碼。
-- 監控的歷史區間查詢，以及告警的外部通知（M4）。
+- 監控的歷史區間查詢。
 
 ## 相關文件
 

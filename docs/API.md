@@ -189,9 +189,9 @@
 | `GET /admin/metrics` | 每秒系統指標，已合併所有副本 | ✓ | ✗ | ✗ | ✗ | 200 | | M1、M2、M7、M9 |
 | `GET /admin/alerts` | 告警，進行中與已結束 | ✓ | ✗ | ✗ | ✗ | 200 | | M1、M3、M4、M8 |
 
-- 指標的參數為 `window_seconds`，預設 300。每次都回傳整個區間，不提供「只取新資料」：副本的時鐘可能不一致，較晚寫入的資料會落在已取得的時間點。區間固定，因此 `next_cursor` 一律為 `null`。
+- 指標的參數為 `window_seconds`，1～900，預設 300。欄位見[監控指標](#監控指標)。每次都回傳整個區間，不提供「只取新資料」：副本的時鐘可能不一致，較晚寫入的資料會落在已取得的時間點。區間固定，因此 `next_cursor` 一律為 `null`。
 - 告警的參數為 `status`（`active` 或 `resolved`）。
-- 兩者的欄位於 `docs/PLAN.md` 第 9 項與資料表一併定案。
+- 告警的欄位於 `docs/MONITORING_PLAN.md` 定案，隨端點一併補上。
 
 ### 系統管理
 
@@ -469,6 +469,36 @@ GET /api/v1/orders?event_id=12&status=pending_payment&status=payment_processing&
 - 金額為數值。時間為指定時區，並於標題註明，例如「建立時間（Asia/Taipei）」。
 - 已過期限但尚未處理的訂單顯示為「已逾時」（B25）。
 - 三個工作表的數字互相吻合，但不代表單一時間點（P8）。
+
+### 監控指標
+
+`GET /admin/metrics?window_seconds=300`：
+
+```json
+{
+  "items": [
+    {
+      "at": "2026-12-23T04:00:00Z",
+      "rps": 1420,
+      "error_rate": 0.0,
+      "latency_ms": { "p50": 9, "p95": 446, "p99": 1222 },
+      "connections": 2000,
+      "purchase_failure_rate": 0.18
+    }
+  ],
+  "next_cursor": null,
+  "server_time": "2026-12-23T04:00:02Z",
+  "thresholds": { "error_rate": 0.01, "p95_ms": 2000, "purchase_failure_rate": 0.7 }
+}
+```
+
+- 每秒一筆，由舊到新，固定回傳整個區間。該秒沒有任何副本的資料時，除 `at` 外皆為 `null`。
+- 沒有請求時 `rps` 為 0，`error_rate` 與 `latency_ms` 為 `null`；沒有下單時 `purchase_failure_rate` 為 `null`。
+- 比率為 0～1。`purchase_failure_rate` 為全站合計，告警則依活動判斷（M7）。
+- 區間結束於 `server_time` 的 2 秒前，因為各副本尚未全部寫入最近的數據。
+- `at` 為各副本的本機時間。副本的時鐘較慢時，最近的幾秒會缺少該副本的數據，之後才補上。
+- `latency_ms` 最多高估 15%，不含檔案的上傳與下載。
+- `thresholds` 為告警的門檻，可用環境變數調整，前端不可寫死。
 
 ## 四、WebSocket 與金流回呼
 

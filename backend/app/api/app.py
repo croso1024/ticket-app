@@ -17,6 +17,8 @@ from app.core.database import Database, describe_unavailable, is_database_unavai
 from app.modules.auth.router import router as auth_router
 from app.modules.events.router import admin_router as admin_events_router
 from app.modules.events.router import router as events_router
+from app.modules.monitoring.metrics import MetricsReader
+from app.modules.monitoring.router import router as monitoring_router
 from app.modules.monitoring.writer import MetricsWriter
 from app.modules.orders.router import admin_router as admin_orders_router
 from app.modules.orders.router import router as orders_router
@@ -57,6 +59,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
                 application_name="api-monitoring",
                 pool_size=1,
             )
+            app.state.metrics_reader = MetricsReader(monitoring_db, settings)
             metrics_writer = MetricsWriter(
                 monitoring_db,
                 runtime.metrics,
@@ -93,6 +96,7 @@ def create_app(settings: ApiSettings, *, capture_logs: bool = False) -> FastAPI:
         admin_orders_router,
         payments_router,
         exports_router,
+        monitoring_router,
         health.router,
         docs.router,
     ):

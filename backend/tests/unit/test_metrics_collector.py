@@ -38,6 +38,10 @@ def buckets_of(durations: list[float]) -> list[int]:
     return buckets
 
 
+def percentile_of(buckets: list[int], percent: int) -> float | None:
+    return percentile_ms(list(enumerate(buckets)), percent)
+
+
 def counts(collector: MetricsCollector) -> list[tuple[int, int]]:
     return [(item.second, item.request_count) for item in collector.take_finished()]
 
@@ -68,18 +72,19 @@ def test_percentiles_of_merged_replicas_are_within_15_percent():
     ordered = sorted(fast + slow)
     for percent in (50, 95, 99):
         exact = ordered[len(ordered) * percent // 100 - 1]
-        estimated = percentile_ms(merged, percent)
+        estimated = percentile_of(merged, percent)
         assert estimated is not None
         assert exact <= estimated <= exact * 1.15 + 1e-9
 
 
 def test_percentile_of_few_requests():
-    assert percentile_ms([0] * BUCKET_COUNT, 95) is None
+    assert percentile_of([0] * BUCKET_COUNT, 95) is None
+    assert percentile_ms([], 95) is None
     for percent in (50, 95, 99):
-        assert percentile_ms(buckets_of([1]), percent) == 1
+        assert percentile_of(buckets_of([1]), percent) == 1
     # 20 個請求中最慢的一個不屬於 p95
-    assert percentile_ms(buckets_of([1] * 19 + [5000]), 95) == 1
-    assert percentile_ms(buckets_of([1] * 18 + [5000] * 2), 95) >= 5000
+    assert percentile_of(buckets_of([1] * 19 + [5000]), 95) == 1
+    assert percentile_of(buckets_of([1] * 18 + [5000] * 2), 95) >= 5000
 
 
 # 每秒的累計

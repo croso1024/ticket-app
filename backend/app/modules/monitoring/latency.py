@@ -25,16 +25,19 @@ def bucket_index(duration_ms: float) -> int:
     return min(bisect_left(BUCKET_BOUNDS_MS, duration_ms), BUCKET_COUNT - 1)
 
 
-def percentile_ms(buckets: Sequence[int], percent: int) -> float | None:
-    """所在區間的上限，因此最多高估 15%。沒有請求時為 None。"""
-    total = sum(buckets)
+def percentile_ms(buckets: Sequence[tuple[int, int]], percent: int) -> float | None:
+    """`buckets` 為由小到大的區間與其請求數，可省略沒有請求的區間。
+
+    回傳所在區間的上限，因此最多高估 15%。沒有請求時為 None。
+    """
+    total = sum(count for _, count in buckets)
     if total == 0:
         return None
     # 無條件進位，以整數計算避免浮點數誤差
     rank = max(1, -(-total * percent // 100))
     seen = 0
-    for bound, count in zip(BUCKET_BOUNDS_MS, buckets, strict=True):
+    for index, count in buckets:
         seen += count
         if seen >= rank:
-            return bound
+            return BUCKET_BOUNDS_MS[index]
     raise AssertionError("次數的總和與各區間不符")

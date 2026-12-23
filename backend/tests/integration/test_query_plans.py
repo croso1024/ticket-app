@@ -5,6 +5,7 @@
 """
 
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from app.modules.auth.roles import Role
 from app.modules.auth.service import User
 from app.modules.events import queries as event_queries
 from app.modules.events.queries import EventFilters
+from app.modules.monitoring import metrics
 from app.modules.orders import expiry, queries, seats, state
 from app.modules.payments import jobs
 from app.modules.realtime import numbering, seat_maps
@@ -23,6 +25,7 @@ from app.modules.seat_import import active
 from app.modules.seat_import import jobs as import_jobs
 from tests.support.accounts import sign_in
 from tests.support.events import create_draft
+from tests.support.worker import running_worker
 
 ROWS = 5000
 # 走對索引時最多約 20 個 block，讀過所有資料則是 70 個以上
@@ -339,3 +342,35 @@ async def test_own_events_among_many_others(api, sql, owner, many_events):
         server_time=many_events,
     )
     assert await blocks_read(api, query, parameters) <= MAX_BLOCKS
+
+
+@pytest.fixture
+async def metric_history(sql) -> None:
+    """統計更新後才累積大量指標。指標不會自動清除（M6）。"""
+    await sql.execute("VACUUM ANALYZE metric_seconds, order_metric_seconds")
+    await sql.execute(
+        """
+        INSERT INTO metric_seconds (second, instance_id, request_count, error_count,
+                                    latency_buckets, connection_count, recorded_at)
+        SELECT at, 'a', 1, 0, array_fill(1, ARRAY[80]), 0, at
+        FROM generate_series(1, $1::int) AS number,
+             LATERAL (SELECT date_trunc('second', now()) - number * interval '1 second') AS t (at)
+        """,
+        ROWS,
+    )
+    await sql.execute(
+        """
+        INSERT INTO order_metric_seconds (second, instance_id, event_id, created_count,
+                                          unavailable_count, recorded_at)
+        SELECT second, instance_id, 1, 1, 0, second FROM metric_seconds
+        """
+    )
+
+
+async def test_metrics_do_not_read_the_whole_history(sql, database_url, metric_history):
+    """監控頁每秒查詢一次，成本只與查詢的區間有關。"""
+    # 不啟動 API，否則它也會寫入指標
+    async with running_worker(database_url) as runtime:
+        parameters = {"window_seconds": 60}
+        query = metrics.SELECT_SECONDS
+        assert await blocks_read(SimpleNamespace(runtime=runtime), query, parameters) <= MAX_BLOCKS

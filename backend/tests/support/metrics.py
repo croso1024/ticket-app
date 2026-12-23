@@ -1,8 +1,12 @@
-"""讀取已寫入的每秒指標。"""
+"""寫入與讀取每秒指標。"""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 import asyncpg
+
+from app.modules.monitoring.latency import BUCKET_COUNT, bucket_index
 
 
 @dataclass(frozen=True)
@@ -31,3 +35,54 @@ async def read_order_counts(sql: asyncpg.Connection) -> dict[int, tuple[int, int
         FROM order_metric_seconds GROUP BY event_id
     """)
     return {row["event_id"]: (row["created"], row["unavailable"]) for row in rows}
+
+
+async def add_second(
+    sql: asyncpg.Connection,
+    second: datetime,
+    *,
+    instance: str = "a",
+    durations: Sequence[float] = (),
+    errors: int = 0,
+    connections: int = 0,
+) -> None:
+    """直接寫入某個副本在 `second` 這一秒的指標，每個 `durations` 為一個請求。"""
+    buckets = [0] * BUCKET_COUNT
+    for duration in durations:
+        buckets[bucket_index(duration)] += 1
+    await sql.execute(
+        """
+        INSERT INTO metric_seconds (second, instance_id, request_count, error_count,
+                                    latency_buckets, connection_count)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        """,
+        second,
+        instance,
+        len(durations),
+        errors,
+        buckets,
+        connections,
+    )
+
+
+async def add_orders(
+    sql: asyncpg.Connection,
+    second: datetime,
+    *,
+    event_id: int = 1,
+    instance: str = "a",
+    created: int = 0,
+    unavailable: int = 0,
+) -> None:
+    await sql.execute(
+        """
+        INSERT INTO order_metric_seconds (second, instance_id, event_id, created_count,
+                                          unavailable_count)
+        VALUES ($1, $2, $3, $4, $5)
+        """,
+        second,
+        instance,
+        event_id,
+        created,
+        unavailable,
+    )

@@ -78,4 +78,4 @@
 | 63 | `frontend/src/features/events/editor/ZoneInputs.tsx` | 票價輸入無法解析的文字時，元件不會通知改變，因此儲存先前輸入的部分數字，例如 `28o0` 會存成 28 元，沒有提示 | 獨立 review 的 sub-agent 在瀏覽器逐字輸入 | 保留輸入的原文，由欄位驗證提示錯誤 | 提交前修正 |
 | 64 | `frontend/src/features/orders/OrderPanel.tsx` | 代為取消的確認視窗開啟期間不更新訂單。購買人在這段時間付款成功時，Admin 依「座位會釋出」的說明按下確定，實際上會全額退款 | 獨立 review 的 sub-agent 追蹤後端的取消規則，並以真正的 API 重現 | 送出前先查詢最新狀態，與確認時不同就不送出，說明原因後重新確認。仍有極小的空窗，列於 `DESIGN.md` U28 | 提交前修正 |
 | 65 | `frontend/src/features/events/eventNew.test.tsx` | 「自行輸入的分類不會被選項取代」的測試沒有作用：測試工具送出的按鍵沒有 `keyCode`，選單不會處理。實際上輸入「音樂」後按 Enter 會變成「音樂節」 | 獨立 review 的 sub-agent 在瀏覽器操作，修正時再找出測試無法重現的原因 | 選單開啟時不讓元件處理 Enter 與 Tab；測試改為送出帶有 `keyCode` 的按鍵，改壞後會失敗 | 提交前修正 |
-| 66 | `frontend/src/features/admin/EditUserModal.tsx` | 重新啟用已停用的使用者時，仍提醒「此使用者會立即登出」，但該使用者原本就無法登入 | 依現有畫面補繪設計稿時，逐一列出每個狀態而發現 | 只在使用者原本為啟用時提醒，並新增測試 | 本次 commit |
+| 66 | `frontend/src/features/admin/EditUserModal.tsx` | 重新啟用已停用的使用者時，仍提醒「此使用者會立即登出」，但該使用者原本就無法登入 | 依現有畫面補繪設計稿時，逐一列出每個狀態而發現 | 只在使用者原本為啟用時提醒，並新增測試 | `6c8bac1` |
